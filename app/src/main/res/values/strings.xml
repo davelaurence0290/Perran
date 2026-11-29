@@ -1,3 +1,70 @@
 <resources>
     <string name="app_name">Perran</string>
+    <string name="app_tagline">Pairing Randomizer</string>
+
+    <!-- Top Banner -->
+    <string name="banner_default_title">Perran</string>
+    <string name="banner_back_button_desc">Navigate back</string>
+
+    <!-- Mode Selection -->
+    <string name="mode_selection_header">Select Pairing Mode</string>
+    <string name="mode_selection_subheader">Choose how nodes will be matched for this session</string>
+    <string name="mode_target_title">Target Mode</string>
+    <string name="mode_target_badge">Active</string>
+    <string name="mode_target_description">Each node is assigned a unique target, and their target has another randomly selected target. Exclusions are strictly enforced.</string>
+    <string name="mode_mutual_title">Mutual Pairing</string>
+    <string name="mode_mutual_badge">Coming Soon</string>
+    <string name="mode_mutual_description">Nodes are paired in reciprocal two-way partnerships (A matches with B, and B matches with A).</string>
+    <string name="mode_continue_button">Continue to Setup</string>
+
+    <!-- Pairing Setup UI -->
+    <string name="setup_subtitle">Configure nodes</string>
+    <string name="setup_section_nodes_title">Selected Nodes</string>
+    <string name="setup_clear_all">Clear All</string>
+    <string name="setup_add_node_desc">Add new node</string>
+    <string name="setup_empty_title">No Nodes in Pool</string>
+    <string name="setup_empty_subtitle">Tap the + button in the section header above to add nodes to this pairing.</string>
+    <string name="setup_min_nodes_notice">At least 2 nodes are required to generate pairings.</string>
+    <string name="setup_no_exclusions">No exclusions</string>
+    <plurals name="setup_exclusions_count">
+        <item quantity="one">%1$d exclusion: %2$s</item>
+        <item quantity="other">%1$d exclusions: %2$s</item>
+    </plurals>
+    <string name="setup_edit_node_desc">Edit %1$s</string>
+    <string name="setup_delete_node_desc">Remove %1$s</string>
+    <string name="setup_go_button">Go</string>
+
+    <!-- New / Edit Node UI -->
+    <string name="node_edit_title_new">New</string>
+    <string name="node_edit_title_edit">Edit</string>
+    <string name="node_edit_subtitle">Set name &amp; exclusions</string>
+    <string name="node_edit_name_label">Name</string>
+    <string name="node_edit_name_placeholder">e.g. Alice</string>
+    <string name="node_edit_name_error_empty">Name cannot be blank</string>
+    <string name="node_edit_exclusions_title">Exclusions</string>
+    <string name="node_edit_exclusions_subtitle">Disallow pairing with other nodes</string>
+    <string name="node_edit_exclusions_search_placeholder">Search</string>
+    <string name="node_edit_exclusions_search_desc">Search</string>
+    <string name="node_edit_exclusions_clear_search_desc">Clear search</string>
+    <string name="node_edit_exclusions_empty_chips">No exclusions set. Search below to add.</string>
+    <string name="node_edit_exclusions_no_other_nodes">No other entries in the pairing pool yet.</string>
+    <string name="node_edit_exclusions_no_matches">No results matching \"%1$s\"</string>
+    <string name="node_edit_exclusions_remove_chip_desc">Remove exclusion for %1$s</string>
+    <string name="node_edit_save_button">Save</string>
+
+    <!-- Results UI -->
+    <string name="results_title">Results</string>
+    <string name="results_subtitle">Target Mode Pairings</string>
+    <string name="results_tab_row_view">Row View</string>
+    <string name="results_tab_node_view">Node View (Coming Soon)</string>
+    <plurals name="results_summary_count">
+        <item quantity="one">%1$d pairing generated</item>
+        <item quantity="other">%1$d pairings generated</item>
+    </plurals>
+    <string name="results_regenerate_button">Regenerate</string>
+    <string name="results_done_button">Done</string>
+    <string name="results_regenerate_desc">Re-run random pairings</string>
+    <string name="results_empty_title">No Pairings Available</string>
+    <string name="results_empty_subtitle">At least 2 nodes are needed to generate pairings.</string>
+    <string name="results_arrow_content_desc">targets</string>
 </resources>

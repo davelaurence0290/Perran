@@ -1,6 +1,5 @@
 package com.example.perran.ui.theme
 
-import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -12,32 +11,54 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+    primary = ForestGreenPrimaryDark,
+    onPrimary = ForestGreenOnPrimaryDark,
+    primaryContainer = ForestGreenPrimaryContainerDark,
+    onPrimaryContainer = ForestGreenOnPrimaryContainerDark,
+    secondary = SageSecondaryDark,
+    onSecondary = SageOnSecondaryDark,
+    secondaryContainer = SageSecondaryContainerDark,
+    onSecondaryContainer = SageOnSecondaryContainerDark,
+    tertiary = MintTertiaryDark,
+    onTertiary = MintOnTertiaryDark,
+    tertiaryContainer = MintTertiaryContainerDark,
+    onTertiaryContainer = MintOnTertiaryContainerDark,
+    background = GreenBackgroundDark,
+    onBackground = GreenOnBackgroundDark,
+    surface = GreenSurfaceDark,
+    onSurface = GreenOnSurfaceDark,
+    surfaceVariant = GreenSurfaceVariantDark,
+    onSurfaceVariant = GreenOnSurfaceVariantDark,
+    outline = GreenOutlineDark
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    primary = ForestGreenPrimary,
+    onPrimary = ForestGreenOnPrimary,
+    primaryContainer = ForestGreenPrimaryContainer,
+    onPrimaryContainer = ForestGreenOnPrimaryContainer,
+    secondary = SageSecondary,
+    onSecondary = SageOnSecondary,
+    secondaryContainer = SageSecondaryContainer,
+    onSecondaryContainer = SageOnSecondaryContainer,
+    tertiary = MintTertiary,
+    onTertiary = MintOnTertiary,
+    tertiaryContainer = MintTertiaryContainer,
+    onTertiaryContainer = MintOnTertiaryContainer,
+    background = GreenBackgroundLight,
+    onBackground = GreenOnBackgroundLight,
+    surface = GreenSurfaceLight,
+    onSurface = GreenOnSurfaceLight,
+    surfaceVariant = GreenSurfaceVariantLight,
+    onSurfaceVariant = GreenOnSurfaceVariantLight,
+    outline = GreenOutlineLight
 )
 
 @Composable
 fun PerranTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
+    // Default to false so our brand green palette is preserved across devices
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
