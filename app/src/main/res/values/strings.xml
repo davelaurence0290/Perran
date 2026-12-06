@@ -23,7 +23,7 @@
     <string name="setup_clear_all">Clear All</string>
     <string name="setup_add_node_desc">Add new node</string>
     <string name="setup_empty_title">No Nodes in Pool</string>
-    <string name="setup_empty_subtitle">Tap the + button in the section header above to add nodes to this pairing.</string>
+    <string name="setup_empty_subtitle">Tap the + button in the section header above or type below to add nodes.</string>
     <string name="setup_min_nodes_notice">At least 2 nodes are required to generate pairings.</string>
     <string name="setup_no_exclusions">No exclusions</string>
     <plurals name="setup_exclusions_count">
