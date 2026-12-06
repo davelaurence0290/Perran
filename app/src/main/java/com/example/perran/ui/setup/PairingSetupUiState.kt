@@ -11,13 +11,20 @@ import com.example.perran.domain.model.PairingMode
 data class PairingSetupUiState(
     val mode: PairingMode = PairingMode.DEFAULT_MODE,
     val nodes: List<Node> = emptyList(),
-    val isGoEnabled: Boolean = false
+    val quickAddName: String = "",
+    val isGoEnabled: Boolean = false,
 ) {
     /**
-     * Map of nodeId to nodeName for resolving human-readable exclusion names.
+     * Map of nodeId to [Node] for resolving exclusion names and mutual relationships.
      */
-    val nodeNamesMap: Map<String, String>
-        get() = nodes.associate { it.id to it.name }
+    val nodesById: Map<String, Node>
+        get() = nodes.associateBy { it.id }
+
+    /**
+     * True when the inline quick-add input has a non-blank name ready to submit.
+     */
+    val isQuickAddSubmittable: Boolean
+        get() = quickAddName.isNotBlank()
 }
 
 /**
@@ -26,6 +33,8 @@ data class PairingSetupUiState(
 sealed interface PairingSetupUserAction {
     data object ClickBack : PairingSetupUserAction
     data object ClickAddNode : PairingSetupUserAction
+    data class UpdateQuickAddName(val name: String) : PairingSetupUserAction
+    data object SubmitQuickAddNode : PairingSetupUserAction
     data class ClickEditNode(val nodeId: String) : PairingSetupUserAction
     data class RemoveNode(val nodeId: String) : PairingSetupUserAction
     data object ClearAllNodes : PairingSetupUserAction

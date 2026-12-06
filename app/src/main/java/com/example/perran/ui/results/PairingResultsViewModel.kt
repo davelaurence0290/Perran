@@ -1,6 +1,7 @@
 package com.example.perran.ui.results
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
@@ -54,7 +55,7 @@ class PairingResultsViewModel(
                     current.copy(
                         pairings = pairings,
                         errorMessage = null,
-                        isRegenerating = false
+                        isRegenerating = false,
                     )
                 }
             },
@@ -63,10 +64,10 @@ class PairingResultsViewModel(
                     current.copy(
                         pairings = emptyList(),
                         errorMessage = error.localizedMessage ?: "Could not generate pairings.",
-                        isRegenerating = false
+                        isRegenerating = false,
                     )
                 }
-            }
+            },
         )
     }
 
@@ -94,6 +95,17 @@ class PairingResultsViewModel(
             is PairingResultsUserAction.Back -> {
                 viewModelScope.launch {
                     _navigationEvents.send(PairingResultsNavigationEvent.NavigateBack)
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun factory(pairingStrategy: TargetPairingStrategy): ViewModelProvider.Factory {
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return PairingResultsViewModel(pairingStrategy) as T
                 }
             }
         }

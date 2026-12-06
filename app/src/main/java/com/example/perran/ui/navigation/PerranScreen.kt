@@ -1,6 +1,7 @@
 package com.example.perran.ui.navigation
 
 import com.example.perran.domain.model.PairingMode
+import java.util.UUID
 
 /**
  * Type-safe representation of all destinations / screens in the Perran application.
@@ -18,11 +19,18 @@ sealed interface PerranScreen {
 
     /**
      * Screen for adding a new node or editing an existing node and its exclusions.
+     * [sessionKey] isolates ViewModel state per navigation visit.
      */
-    data class NodeEdit(val nodeId: String? = null) : PerranScreen
+    data class NodeEdit(
+        val nodeId: String? = null,
+        val sessionKey: String = UUID.randomUUID().toString(),
+    ) : PerranScreen
 
     /**
      * Screen displaying the pairing results.
+     * [pairingRunId] isolates ViewModel state per generated run.
      */
-    data class PairingResults(val pairingRunId: String = "") : PerranScreen
+    data class PairingResults(
+        val pairingRunId: String = UUID.randomUUID().toString(),
+    ) : PerranScreen
 }

@@ -14,25 +14,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.perran.di.PerranContainer
 import com.example.perran.domain.model.PairingMode
 import com.example.perran.ui.mode.ModeSelectionScreen
+import com.example.perran.ui.mode.ModeSelectionViewModel
 import com.example.perran.ui.navigation.PerranScreen
 import com.example.perran.ui.node.NodeEditScreen
+import com.example.perran.ui.results.PairingResultsScreen
+import com.example.perran.ui.results.PairingResultsViewModel
 import com.example.perran.ui.setup.PairingSetupScreen
 import com.example.perran.ui.setup.PairingSetupViewModel
 import com.example.perran.ui.theme.PerranTheme
 
 /**
  * Single Activity container for the Perran application.
- * Manages the top-level backstack and renders active Compose screens.
+ * Injects the application-level [PerranContainer], manages the top-level backstack,
+ * and renders active Compose screens.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val appContainer = (application as PerranApplication).container
+
         setContent {
             PerranTheme {
-                PerranAppNavigation()
+                PerranAppNavigation(appContainer = appContainer)
             }
         }
     }
@@ -43,9 +51,19 @@ class MainActivity : ComponentActivity() {
  */
 @Composable
 fun PerranAppNavigation(
+    appContainer: PerranContainer,
     modifier: Modifier = Modifier,
-    pairingSetupViewModel: PairingSetupViewModel = viewModel()
 ) {
+    val modeSelectionViewModel: ModeSelectionViewModel = viewModel(
+        factory = ModeSelectionViewModel.factory(appContainer.userSettingsRepository),
+    )
+    val pairingSetupViewModel: PairingSetupViewModel = viewModel(
+        factory = PairingSetupViewModel.factory(
+            nodeRepository = appContainer.nodeRepository,
+            userSettingsRepository = appContainer.userSettingsRepository,
+        ),
+    )
+
     val backstack = remember { mutableStateListOf<PerranScreen>(PerranScreen.ModeSelection) }
     val currentScreen = backstack.lastOrNull() ?: PerranScreen.ModeSelection
     val setupUiState by pairingSetupViewModel.uiState.collectAsStateWithLifecycle()
@@ -59,9 +77,10 @@ fun PerranAppNavigation(
         when (currentScreen) {
             is PerranScreen.ModeSelection -> {
                 ModeSelectionScreen(
+                    viewModel = modeSelectionViewModel,
                     onNavigateToSetup = { mode: PairingMode ->
                         backstack.add(PerranScreen.PairingSetup(mode))
-                    }
+                    },
                 )
             }
 
@@ -75,14 +94,14 @@ fun PerranAppNavigation(
                         }
                     },
                     onNavigateToAddNode = {
-                        backstack.add(PerranScreen.NodeEdit(null))
+                        backstack.add(PerranScreen.NodeEdit(nodeId = null))
                     },
                     onNavigateToEditNode = { nodeId ->
-                        backstack.add(PerranScreen.NodeEdit(nodeId))
+                        backstack.add(PerranScreen.NodeEdit(nodeId = nodeId))
                     },
                     onNavigateToResults = { _ ->
                         backstack.add(PerranScreen.PairingResults())
-                    }
+                    },
                 )
             }
 
@@ -94,8 +113,20 @@ fun PerranAppNavigation(
                 NodeEditScreen(
                     nodeToEdit = nodeToEdit,
                     allPoolNodes = setupUiState.nodes,
-                    onNodeSaved = { savedNode ->
-                        pairingSetupViewModel.upsertNode(savedNode)
+                    sessionKey = currentScreen.sessionKey,
+                    onNodeSavedAndContinue = { savedNode, mutualIds, removedMutualIds ->
+                        pairingSetupViewModel.saveNode(
+                            node = savedNode,
+                            mutualExclusionIds = mutualIds,
+                            removedMutualExclusionIds = removedMutualIds,
+                        )
+                    },
+                    onNodeSavedAndExit = { savedNode, mutualIds, removedMutualIds ->
+                        pairingSetupViewModel.saveNode(
+                            node = savedNode,
+                            mutualExclusionIds = mutualIds,
+                            removedMutualExclusionIds = removedMutualIds,
+                        )
                         if (backstack.size > 1) {
                             backstack.removeAt(backstack.lastIndex)
                         }
@@ -104,19 +135,25 @@ fun PerranAppNavigation(
                         if (backstack.size > 1) {
                             backstack.removeAt(backstack.lastIndex)
                         }
-                    }
+                    },
                 )
             }
 
             is PerranScreen.PairingResults -> {
-                com.example.perran.ui.results.PairingResultsScreen(
+                val resultsViewModel: PairingResultsViewModel = viewModel(
+                    key = currentScreen.pairingRunId,
+                    factory = PairingResultsViewModel.factory(appContainer.targetPairingStrategy),
+                )
+
+                PairingResultsScreen(
                     mode = setupUiState.mode,
                     nodes = setupUiState.nodes,
+                    viewModel = resultsViewModel,
                     onNavigateBack = {
                         if (backstack.size > 1) {
                             backstack.removeAt(backstack.lastIndex)
                         }
-                    }
+                    },
                 )
             }
         }

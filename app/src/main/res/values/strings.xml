@@ -32,12 +32,19 @@
     </plurals>
     <string name="setup_edit_node_desc">Edit %1$s</string>
     <string name="setup_delete_node_desc">Remove %1$s</string>
+    <string name="setup_exclusion_mutual_format">%1$s (mutual)</string>
+    <string name="setup_quick_add_placeholder">Quick add name…</string>
+    <string name="setup_quick_add_submit_desc">Add node to pool</string>
     <string name="setup_go_button">Go</string>
 
     <!-- New / Edit Node UI -->
     <string name="node_edit_title_new">New</string>
     <string name="node_edit_title_edit">Edit</string>
     <string name="node_edit_subtitle">Set name &amp; exclusions</string>
+    <plurals name="node_edit_subtitle_added_count">
+        <item quantity="one">%1$d added • Set name &amp; exclusions</item>
+        <item quantity="other">%1$d added • Set name &amp; exclusions</item>
+    </plurals>
     <string name="node_edit_name_label">Name</string>
     <string name="node_edit_name_placeholder">e.g. Alice</string>
     <string name="node_edit_name_error_empty">Name cannot be blank</string>
@@ -50,7 +57,12 @@
     <string name="node_edit_exclusions_no_other_nodes">No other entries in the pairing pool yet.</string>
     <string name="node_edit_exclusions_no_matches">No results matching \"%1$s\"</string>
     <string name="node_edit_exclusions_remove_chip_desc">Remove exclusion for %1$s</string>
+    <string name="node_edit_exclusion_mutual_label">Mutual</string>
+    <string name="node_edit_exclusion_mutual_toggle_desc">Toggle mutual exclusion with %1$s</string>
+    <string name="node_edit_exclusion_chip_mutual">%1$s · Mutual</string>
     <string name="node_edit_save_button">Save</string>
+    <string name="node_edit_save_next_button">Save &amp; Next</string>
+    <string name="node_edit_done_button">Done</string>
 
     <!-- Results UI -->
     <string name="results_title">Results</string>

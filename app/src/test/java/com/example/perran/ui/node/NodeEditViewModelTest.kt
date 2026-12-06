@@ -11,6 +11,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -134,9 +136,9 @@ class NodeEditViewModelTest {
     }
 
     @Test
-    fun save_whenValid_emitsNodeSavedEvent() = runTest {
+    fun save_whenValid_emitsNodeSavedAndExitEvent() = runTest {
         viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(Node(id = "2", name = "Bob")))
-        viewModel.onAction(NodeEditUserAction.UpdateName("Alice"))
+        viewModel.onAction(NodeEditUserAction.UpdateName("  Alice  "))
         viewModel.onAction(NodeEditUserAction.ToggleExclusion("2"))
 
         viewModel.navigationEvents.test {
@@ -144,12 +146,128 @@ class NodeEditViewModelTest {
             testDispatcher.scheduler.advanceUntilIdle()
 
             val event = awaitItem()
-            assertTrue(event is NodeEditNavigationEvent.NodeSaved)
-            val savedNode = (event as NodeEditNavigationEvent.NodeSaved).node
+            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndExit)
+            val savedNode = (event as NodeEditNavigationEvent.NodeSavedAndExit).node
             assertEquals("Alice", savedNode.name)
             assertEquals(setOf("2"), savedNode.exclusionIds)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun save_inEditMode_emitsNodeSavedAndExitWithExistingId() = runTest {
+        val alice = Node(id = "node-1", name = "Alice")
+        val bob = Node(id = "node-2", name = "Bob")
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob))
+        viewModel.onAction(NodeEditUserAction.UpdateName("Alice Updated"))
+        viewModel.onAction(NodeEditUserAction.ToggleExclusion("node-2"))
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.Save)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem()
+            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndExit)
+            val savedNode = (event as NodeEditNavigationEvent.NodeSavedAndExit).node
+            assertEquals("node-1", savedNode.id)
+            assertEquals("Alice Updated", savedNode.name)
+            assertEquals(setOf("node-2"), savedNode.exclusionIds)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun saveAndAddAnother_whenValid_emitsContinueAndResetsFormForNextNode() = runTest {
+        val bob = Node(id = "2", name = "Bob")
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(bob))
+        val firstId = viewModel.uiState.value.nodeId
+
+        viewModel.onAction(NodeEditUserAction.UpdateName("Alice"))
+        viewModel.onAction(NodeEditUserAction.UpdateSearchQuery("Bo"))
+        viewModel.onAction(NodeEditUserAction.ToggleExclusion("2"))
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.SaveAndAddAnother)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem()
+            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndContinue)
+            val savedNode = (event as NodeEditNavigationEvent.NodeSavedAndContinue).node
+            assertEquals(firstId, savedNode.id)
+            assertEquals("Alice", savedNode.name)
+            assertEquals(setOf("2"), savedNode.exclusionIds)
+
+            val nextState = viewModel.uiState.value
+            assertNotEquals(firstId, nextState.nodeId)
+            assertTrue(nextState.nodeId.isNotBlank())
+            assertEquals("", nextState.name)
+            assertNull(nextState.nameError)
+            assertTrue(nextState.selectedExclusionIds.isEmpty())
+            assertEquals("", nextState.searchQuery)
+            assertFalse(nextState.isSaveEnabled)
+            assertEquals(1, nextState.addedCountInSession)
+            assertEquals(1, nextState.formResetCount)
+            assertTrue(nextState.availablePoolNodes.any { it.id == savedNode.id && it.name == "Alice" })
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun saveAndAddAnother_whenBlank_doesNothing() = runTest {
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = emptyList())
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.SaveAndAddAnother)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            expectNoEvents()
+            assertEquals(0, viewModel.uiState.value.addedCountInSession)
+            assertEquals(0, viewModel.uiState.value.formResetCount)
+        }
+    }
+
+    @Test
+    fun doneAdding_whenNameIsNonBlank_emitsNodeSavedAndExit() = runTest {
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(Node(id = "2", name = "Bob")))
+        viewModel.onAction(NodeEditUserAction.UpdateName("Charlie"))
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.DoneAdding)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem()
+            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndExit)
+            assertEquals("Charlie", (event as NodeEditNavigationEvent.NodeSavedAndExit).node.name)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun doneAdding_whenNameIsBlank_emitsNavigateBack() = runTest {
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = emptyList())
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.DoneAdding)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem()
+            assertTrue(event is NodeEditNavigationEvent.NavigateBack)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun updatePoolNodes_updatesAvailableExclusionsAndExcludesSelfInEditMode() {
+        val alice = Node(id = "1", name = "Alice")
+        val bob = Node(id = "2", name = "Bob")
+        val charlie = Node(id = "3", name = "Charlie")
+
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob))
+        assertEquals(listOf(bob), viewModel.uiState.value.availablePoolNodes)
+
+        viewModel.updatePoolNodes(listOf(alice, bob, charlie))
+        assertEquals(listOf(bob, charlie), viewModel.uiState.value.availablePoolNodes)
     }
 
     @Test

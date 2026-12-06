@@ -2,6 +2,7 @@ package com.example.perran.ui.mode
 
 import app.cash.turbine.test
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.testing.FakeUserSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -19,12 +20,14 @@ import org.junit.Test
 class ModeSelectionViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private lateinit var fakeSettingsRepository: FakeUserSettingsRepository
     private lateinit var viewModel: ModeSelectionViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = ModeSelectionViewModel()
+        fakeSettingsRepository = FakeUserSettingsRepository()
+        viewModel = ModeSelectionViewModel(fakeSettingsRepository)
     }
 
     @After
@@ -33,7 +36,9 @@ class ModeSelectionViewModelTest {
     }
 
     @Test
-    fun initialUiState_hasTargetModeSelectedByDefault() {
+    fun initialUiState_hasTargetModeSelectedByDefault() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
         val state = viewModel.uiState.value
         assertEquals(PairingMode.TARGET, state.selectedMode)
         assertTrue(state.isContinueEnabled)
@@ -41,26 +46,27 @@ class ModeSelectionViewModelTest {
     }
 
     @Test
-    fun selectMode_whenModeIsAvailable_updatesSelectedMode() {
+    fun selectMode_whenModeIsAvailable_updatesAndPersistsSelectedMode() = runTest {
         viewModel.onAction(ModeSelectionUserAction.SelectMode(PairingMode.TARGET))
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(PairingMode.TARGET, viewModel.uiState.value.selectedMode)
         assertTrue(viewModel.uiState.value.isContinueEnabled)
+        assertEquals(PairingMode.TARGET, fakeSettingsRepository.getLastSelectedMode())
     }
 
     @Test
-    fun selectMode_whenModeIsUnavailable_doesNotChangeSelection() {
-        // PairingMode.MUTUAL is not available yet
+    fun selectMode_whenModeIsUnavailable_doesNotChangeSelection() = runTest {
         assertFalse(PairingMode.MUTUAL.isAvailable)
 
         viewModel.onAction(ModeSelectionUserAction.SelectMode(PairingMode.MUTUAL))
+        testDispatcher.scheduler.advanceUntilIdle()
 
-        // State should remain on TARGET
         assertEquals(PairingMode.TARGET, viewModel.uiState.value.selectedMode)
     }
 
     @Test
-    fun confirmModeSelection_emitsNavigateToSetupEvent() = runTest {
+    fun confirmModeSelection_persistsModeAndEmitsNavigateToSetupEvent() = runTest {
         viewModel.navigationEvents.test {
             viewModel.onAction(ModeSelectionUserAction.ConfirmModeSelection)
             testDispatcher.scheduler.advanceUntilIdle()
@@ -68,6 +74,7 @@ class ModeSelectionViewModelTest {
             val event = awaitItem()
             assertTrue(event is ModeSelectionNavigationEvent.NavigateToSetup)
             assertEquals(PairingMode.TARGET, (event as ModeSelectionNavigationEvent.NavigateToSetup).mode)
+            assertEquals(PairingMode.TARGET, fakeSettingsRepository.getLastSelectedMode())
             cancelAndIgnoreRemainingEvents()
         }
     }

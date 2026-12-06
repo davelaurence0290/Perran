@@ -1,9 +1,13 @@
 package com.example.perran.ui.setup
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.repository.NodeRepository
+import com.example.perran.domain.repository.UserSettingsRepository
+import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,12 +17,32 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel responsible for managing nodes selected for pairing and validating readiness to execute.
+ * ViewModel responsible for managing nodes selected for pairing,
+ * syncing changes with [NodeRepository] and [UserSettingsRepository],
+ * and validating readiness to execute.
  */
-class PairingSetupViewModel : ViewModel() {
+class PairingSetupViewModel(
+    private val nodeRepository: NodeRepository,
+    private val userSettingsRepository: UserSettingsRepository,
+) : ViewModel() {
 
     companion object {
         const val MIN_NODES_REQUIRED = 2
+
+        fun factory(
+            nodeRepository: NodeRepository,
+            userSettingsRepository: UserSettingsRepository,
+        ): ViewModelProvider.Factory {
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return PairingSetupViewModel(
+                        nodeRepository = nodeRepository,
+                        userSettingsRepository = userSettingsRepository,
+                    ) as T
+                }
+            }
+        }
     }
 
     private val _uiState = MutableStateFlow(PairingSetupUiState())
@@ -27,42 +51,57 @@ class PairingSetupViewModel : ViewModel() {
     private val _navigationEvents = Channel<PairingSetupNavigationEvent>(Channel.BUFFERED)
     val navigationEvents = _navigationEvents.receiveAsFlow()
 
+    init {
+        observeNodes()
+    }
+
+    private fun observeNodes() {
+        viewModelScope.launch {
+            nodeRepository.nodes.collect { persistedNodes ->
+                _uiState.update { current ->
+                    current.copy(
+                        nodes = persistedNodes,
+                        isGoEnabled = persistedNodes.size >= MIN_NODES_REQUIRED,
+                    )
+                }
+            }
+        }
+    }
+
     /**
-     * Sets the active pairing mode for this setup session.
+     * Sets the active pairing mode for this setup session and persists it in user settings.
      */
     fun setPairingMode(mode: PairingMode) {
         _uiState.update { current ->
             current.copy(mode = mode)
         }
-    }
-
-    /**
-     * Adds a new node or updates an existing node in the pool.
-     */
-    fun upsertNode(node: Node) {
-        _uiState.update { current ->
-            val updatedNodes = current.nodes.toMutableList()
-            val existingIndex = updatedNodes.indexOfFirst { it.id == node.id }
-            if (existingIndex >= 0) {
-                updatedNodes[existingIndex] = node
-            } else {
-                updatedNodes.add(node)
-            }
-            current.copy(
-                nodes = updatedNodes,
-                isGoEnabled = updatedNodes.size >= MIN_NODES_REQUIRED
-            )
+        viewModelScope.launch {
+            userSettingsRepository.setLastSelectedMode(mode)
         }
     }
 
     /**
-     * Populates initial nodes (useful for preview, testing, or restoring state).
+     * Persists a new node or updates an existing node in the pairing pool.
      */
-    fun setNodes(nodes: List<Node>) {
-        _uiState.update { current ->
-            current.copy(
-                nodes = nodes,
-                isGoEnabled = nodes.size >= MIN_NODES_REQUIRED
+    fun upsertNode(node: Node) {
+        viewModelScope.launch {
+            nodeRepository.upsertNode(node)
+        }
+    }
+
+    /**
+     * Persists [node] and synchronizes mutual exclusions across affected peer nodes.
+     */
+    fun saveNode(
+        node: Node,
+        mutualExclusionIds: Set<String> = emptySet(),
+        removedMutualExclusionIds: Set<String> = emptySet(),
+    ) {
+        viewModelScope.launch {
+            nodeRepository.saveNodeWithMutualSync(
+                node = node,
+                mutualExclusionIds = mutualExclusionIds,
+                removedMutualExclusionIds = removedMutualExclusionIds,
             )
         }
     }
@@ -71,20 +110,8 @@ class PairingSetupViewModel : ViewModel() {
      * Removes a node from the pairing pool and cleans up references from other nodes' exclusion lists.
      */
     fun removeNode(nodeId: String) {
-        _uiState.update { current ->
-            val filteredNodes = current.nodes
-                .filterNot { it.id == nodeId }
-                .map { node ->
-                    if (node.exclusionIds.contains(nodeId)) {
-                        node.copy(exclusionIds = node.exclusionIds - nodeId)
-                    } else {
-                        node
-                    }
-                }
-            current.copy(
-                nodes = filteredNodes,
-                isGoEnabled = filteredNodes.size >= MIN_NODES_REQUIRED
-            )
+        viewModelScope.launch {
+            nodeRepository.removeNode(nodeId)
         }
     }
 
@@ -92,12 +119,24 @@ class PairingSetupViewModel : ViewModel() {
      * Clears all nodes from the pairing pool.
      */
     fun clearAllNodes() {
-        _uiState.update { current ->
-            current.copy(
-                nodes = emptyList(),
-                isGoEnabled = false
-            )
+        viewModelScope.launch {
+            nodeRepository.clearAllNodes()
         }
+    }
+
+    private fun submitQuickAddNode() {
+        val trimmedName = _uiState.value.quickAddName.trim()
+        if (trimmedName.isBlank()) return
+
+        _uiState.update { current ->
+            current.copy(quickAddName = "")
+        }
+
+        val newNode = Node(
+            id = UUID.randomUUID().toString(),
+            name = trimmedName,
+        )
+        upsertNode(newNode)
     }
 
     /**
@@ -115,6 +154,16 @@ class PairingSetupViewModel : ViewModel() {
                 viewModelScope.launch {
                     _navigationEvents.send(PairingSetupNavigationEvent.NavigateToAddNode)
                 }
+            }
+
+            is PairingSetupUserAction.UpdateQuickAddName -> {
+                _uiState.update { current ->
+                    current.copy(quickAddName = action.name)
+                }
+            }
+
+            is PairingSetupUserAction.SubmitQuickAddNode -> {
+                submitQuickAddNode()
             }
 
             is PairingSetupUserAction.ClickEditNode -> {

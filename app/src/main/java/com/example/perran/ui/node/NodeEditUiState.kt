@@ -13,9 +13,13 @@ data class NodeEditUiState(
     val name: String = "",
     val nameError: String? = null,
     val selectedExclusionIds: Set<String> = emptySet(),
+    val mutualExclusionIds: Set<String> = emptySet(),
+    val initialMutualExclusionIds: Set<String> = emptySet(),
     val availablePoolNodes: List<Node> = emptyList(),
     val searchQuery: String = "",
-    val isSaveEnabled: Boolean = false
+    val isSaveEnabled: Boolean = false,
+    val addedCountInSession: Int = 0,
+    val formResetCount: Int = 0,
 ) {
     /**
      * Resolves the list of [Node] objects currently selected as exclusions.
@@ -32,6 +36,13 @@ data class NodeEditUiState(
         } else {
             availablePoolNodes.filter { it.name.contains(searchQuery.trim(), ignoreCase = true) }
         }
+
+    /**
+     * Returns true when [nodeId] is excluded mutually with the current node.
+     */
+    fun isMutualExclusion(nodeId: String): Boolean {
+        return nodeId in selectedExclusionIds && nodeId in mutualExclusionIds
+    }
 }
 
 /**
@@ -41,8 +52,11 @@ sealed interface NodeEditUserAction {
     data class UpdateName(val name: String) : NodeEditUserAction
     data class UpdateSearchQuery(val query: String) : NodeEditUserAction
     data class ToggleExclusion(val nodeId: String) : NodeEditUserAction
+    data class ToggleMutualExclusion(val nodeId: String) : NodeEditUserAction
     data class RemoveExclusion(val nodeId: String) : NodeEditUserAction
     data object Save : NodeEditUserAction
+    data object SaveAndAddAnother : NodeEditUserAction
+    data object DoneAdding : NodeEditUserAction
     data object Cancel : NodeEditUserAction
 }
 
@@ -50,6 +64,17 @@ sealed interface NodeEditUserAction {
  * One-off navigation events emitted by [NodeEditViewModel].
  */
 sealed interface NodeEditNavigationEvent {
-    data class NodeSaved(val node: Node) : NodeEditNavigationEvent
+    data class NodeSavedAndContinue(
+        val node: Node,
+        val mutualExclusionIds: Set<String> = emptySet(),
+        val removedMutualExclusionIds: Set<String> = emptySet(),
+    ) : NodeEditNavigationEvent
+
+    data class NodeSavedAndExit(
+        val node: Node,
+        val mutualExclusionIds: Set<String> = emptySet(),
+        val removedMutualExclusionIds: Set<String> = emptySet(),
+    ) : NodeEditNavigationEvent
+
     data object NavigateBack : NodeEditNavigationEvent
 }

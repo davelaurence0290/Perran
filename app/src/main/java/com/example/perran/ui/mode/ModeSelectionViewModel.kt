@@ -1,7 +1,9 @@
 package com.example.perran.ui.mode
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.perran.domain.repository.UserSettingsRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,15 +13,35 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel responsible for managing pairing mode selection state and handling user intentions.
+ * ViewModel responsible for managing pairing mode selection state,
+ * persisting the user's preferred mode via [UserSettingsRepository],
+ * and handling user intentions.
  */
-class ModeSelectionViewModel : ViewModel() {
+class ModeSelectionViewModel(
+    private val userSettingsRepository: UserSettingsRepository,
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModeSelectionUiState())
     val uiState: StateFlow<ModeSelectionUiState> = _uiState.asStateFlow()
 
     private val _navigationEvents = Channel<ModeSelectionNavigationEvent>(Channel.BUFFERED)
     val navigationEvents = _navigationEvents.receiveAsFlow()
+
+    init {
+        loadSavedMode()
+    }
+
+    private fun loadSavedMode() {
+        viewModelScope.launch {
+            val savedMode = userSettingsRepository.getLastSelectedMode()
+            _uiState.update { current ->
+                current.copy(
+                    selectedMode = savedMode,
+                    isContinueEnabled = savedMode.isAvailable,
+                )
+            }
+        }
+    }
 
     /**
      * Handles user actions dispatched from the UI layer.
@@ -31,8 +53,11 @@ class ModeSelectionViewModel : ViewModel() {
                     _uiState.update { current ->
                         current.copy(
                             selectedMode = action.mode,
-                            isContinueEnabled = true
+                            isContinueEnabled = true,
                         )
+                    }
+                    viewModelScope.launch {
+                        userSettingsRepository.setLastSelectedMode(action.mode)
                     }
                 }
             }
@@ -40,7 +65,19 @@ class ModeSelectionViewModel : ViewModel() {
             is ModeSelectionUserAction.ConfirmModeSelection -> {
                 val currentMode = _uiState.value.selectedMode
                 viewModelScope.launch {
+                    userSettingsRepository.setLastSelectedMode(currentMode)
                     _navigationEvents.send(ModeSelectionNavigationEvent.NavigateToSetup(currentMode))
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun factory(userSettingsRepository: UserSettingsRepository): ViewModelProvider.Factory {
+            return object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return ModeSelectionViewModel(userSettingsRepository) as T
                 }
             }
         }

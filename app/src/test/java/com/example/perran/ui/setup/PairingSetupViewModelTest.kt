@@ -3,6 +3,8 @@ package com.example.perran.ui.setup
 import app.cash.turbine.test
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.testing.FakeNodeRepository
+import com.example.perran.testing.FakeUserSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,12 +22,19 @@ import org.junit.Test
 class PairingSetupViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private lateinit var fakeNodeRepository: FakeNodeRepository
+    private lateinit var fakeSettingsRepository: FakeUserSettingsRepository
     private lateinit var viewModel: PairingSetupViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = PairingSetupViewModel()
+        fakeNodeRepository = FakeNodeRepository()
+        fakeSettingsRepository = FakeUserSettingsRepository()
+        viewModel = PairingSetupViewModel(
+            nodeRepository = fakeNodeRepository,
+            userSettingsRepository = fakeSettingsRepository,
+        )
     }
 
     @After
@@ -34,39 +43,48 @@ class PairingSetupViewModelTest {
     }
 
     @Test
-    fun initialUiState_isEmptyAndGoIsDisabled() {
+    fun initialUiState_isEmptyAndGoIsDisabled() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+
         val state = viewModel.uiState.value
         assertTrue(state.nodes.isEmpty())
         assertFalse(state.isGoEnabled)
     }
 
     @Test
-    fun setPairingMode_updatesActiveMode() {
+    fun setPairingMode_updatesActiveModeAndPersistsSetting() = runTest {
         viewModel.setPairingMode(PairingMode.TARGET)
+        testDispatcher.scheduler.advanceUntilIdle()
+
         assertEquals(PairingMode.TARGET, viewModel.uiState.value.mode)
+        assertEquals(PairingMode.TARGET, fakeSettingsRepository.getLastSelectedMode())
     }
 
     @Test
-    fun upsertNode_addsNewNodeAndEnablesGoWhenAtLeastTwoNodes() {
+    fun upsertNode_addsNewNodeAndEnablesGoWhenAtLeastTwoNodes() = runTest {
         val node1 = Node(id = "1", name = "Alice")
         val node2 = Node(id = "2", name = "Bob")
 
         viewModel.upsertNode(node1)
+        testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, viewModel.uiState.value.nodes.size)
         assertFalse(viewModel.uiState.value.isGoEnabled)
 
         viewModel.upsertNode(node2)
+        testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(2, viewModel.uiState.value.nodes.size)
         assertTrue(viewModel.uiState.value.isGoEnabled)
     }
 
     @Test
-    fun upsertNode_updatesExistingNodeWhenIdMatches() {
+    fun upsertNode_updatesExistingNodeWhenIdMatches() = runTest {
         val node1 = Node(id = "1", name = "Alice")
         viewModel.upsertNode(node1)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         val updatedNode1 = Node(id = "1", name = "Alice Updated", exclusionIds = setOf("2"))
         viewModel.upsertNode(updatedNode1)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, viewModel.uiState.value.nodes.size)
         assertEquals("Alice Updated", viewModel.uiState.value.nodes.first().name)
@@ -74,33 +92,32 @@ class PairingSetupViewModelTest {
     }
 
     @Test
-    fun removeNode_removesNodeAndCleansUpExclusionReferences() {
+    fun removeNode_removesNodeAndCleansUpExclusionReferences() = runTest {
         val node1 = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
         val node2 = Node(id = "2", name = "Bob", exclusionIds = setOf("1"))
         val node3 = Node(id = "3", name = "Charlie", exclusionIds = setOf("2"))
 
-        viewModel.setNodes(listOf(node1, node2, node3))
+        fakeNodeRepository.seedNodes(listOf(node1, node2, node3))
+        testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(3, viewModel.uiState.value.nodes.size)
 
-        // Remove node2 (Bob)
         viewModel.onAction(PairingSetupUserAction.RemoveNode("2"))
+        testDispatcher.scheduler.advanceUntilIdle()
 
         val currentNodes = viewModel.uiState.value.nodes
         assertEquals(2, currentNodes.size)
-        // Alice should no longer have Bob (id "2") in exclusions
         assertEquals(emptySet<String>(), currentNodes.first { it.id == "1" }.exclusionIds)
-        // Charlie should no longer have Bob (id "2") in exclusions
         assertEquals(emptySet<String>(), currentNodes.first { it.id == "3" }.exclusionIds)
     }
 
     @Test
-    fun clearAllNodes_removesAllNodesAndDisablesGo() {
-        val node1 = Node(id = "1", name = "Alice")
-        val node2 = Node(id = "2", name = "Bob")
-        viewModel.setNodes(listOf(node1, node2))
+    fun clearAllNodes_removesAllNodesAndDisablesGo() = runTest {
+        fakeNodeRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isGoEnabled)
 
         viewModel.onAction(PairingSetupUserAction.ClearAllNodes)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.nodes.isEmpty())
         assertFalse(viewModel.uiState.value.isGoEnabled)
@@ -146,7 +163,8 @@ class PairingSetupViewModelTest {
     @Test
     fun clickGo_whenGoIsEnabled_emitsNavigateToResultsEvent() = runTest {
         viewModel.setPairingMode(PairingMode.TARGET)
-        viewModel.setNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        fakeNodeRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.navigationEvents.test {
             viewModel.onAction(PairingSetupUserAction.ClickGo)
@@ -167,5 +185,41 @@ class PairingSetupViewModelTest {
 
             expectNoEvents()
         }
+    }
+
+    @Test
+    fun updateQuickAddName_updatesStateAndSubmittableFlag() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isQuickAddSubmittable)
+
+        viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("   "))
+        assertFalse(viewModel.uiState.value.isQuickAddSubmittable)
+
+        viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("Alice"))
+        assertEquals("Alice", viewModel.uiState.value.quickAddName)
+        assertTrue(viewModel.uiState.value.isQuickAddSubmittable)
+    }
+
+    @Test
+    fun submitQuickAddNode_whenValid_persistsTrimmedNodeAndClearsInput() = runTest {
+        viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("  Alice  "))
+        viewModel.onAction(PairingSetupUserAction.SubmitQuickAddNode)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("", state.quickAddName)
+        assertFalse(state.isQuickAddSubmittable)
+        assertEquals(1, state.nodes.size)
+        assertEquals("Alice", state.nodes.first().name)
+        assertTrue(state.nodes.first().id.isNotBlank())
+    }
+
+    @Test
+    fun submitQuickAddNode_whenBlank_doesNotAddNode() = runTest {
+        viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("   "))
+        viewModel.onAction(PairingSetupUserAction.SubmitQuickAddNode)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.nodes.isEmpty())
     }
 }

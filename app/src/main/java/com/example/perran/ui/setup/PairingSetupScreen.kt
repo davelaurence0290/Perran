@@ -7,25 +7,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,17 +52,28 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.perran.R
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
@@ -65,12 +86,12 @@ import com.example.perran.ui.theme.PerranTheme
 @Composable
 fun PairingSetupScreen(
     mode: PairingMode,
+    viewModel: PairingSetupViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToAddNode: () -> Unit,
     onNavigateToEditNode: (String) -> Unit,
     onNavigateToResults: (PairingMode) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: PairingSetupViewModel = viewModel()
 ) {
     LaunchedEffect(mode) {
         viewModel.setPairingMode(mode)
@@ -92,7 +113,7 @@ fun PairingSetupScreen(
     PairingSetupContent(
         uiState = uiState,
         onAction = viewModel::onAction,
-        modifier = modifier
+        modifier = modifier,
     )
 }
 
@@ -103,8 +124,24 @@ fun PairingSetupScreen(
 fun PairingSetupContent(
     uiState: PairingSetupUiState,
     onAction: (PairingSetupUserAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    val listState = rememberLazyListState()
+    val quickAddFocusRequester = remember { FocusRequester() }
+    var isQuickAddFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    // Keep the inline quick-add input visible and focused whenever a new node is appended above it
+    LaunchedEffect(uiState.nodes.size, isQuickAddFocused) {
+        if (isQuickAddFocused) {
+            val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            listState.animateScrollToItem(lastIndex)
+            quickAddFocusRequester.requestFocus()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -112,84 +149,89 @@ fun PairingSetupContent(
                 title = stringResource(uiState.mode.titleRes),
                 subtitle = stringResource(R.string.setup_subtitle),
                 showBackButton = true,
-                onBackClick = { onAction(PairingSetupUserAction.ClickBack) }
+                onBackClick = { onAction(PairingSetupUserAction.ClickBack) },
             )
         },
         bottomBar = {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp
-            ) {
-                Column(
+            // Hide Go bar while typing inline so the node list and quick-add box have full vertical room
+            if (!(isImeVisible && isQuickAddFocused)) {
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .navigationBarsPadding(),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
                 ) {
-                    Button(
-                        onClick = { onAction(PairingSetupUserAction.ClickGo) },
-                        enabled = uiState.isGoEnabled,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.setup_go_button),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Button(
+                            onClick = { onAction(PairingSetupUserAction.ClickGo) },
+                            enabled = uiState.isGoEnabled,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.setup_go_button),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
-        }
+        },
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .imePadding(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Section Header with + Icon and Clear All Button
-            item {
+            item(key = "section_header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.setup_section_nodes_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
+                            color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
                                 text = uiState.nodes.size.toString(),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
                         }
 
@@ -199,30 +241,30 @@ fun PairingSetupContent(
                             TextButton(
                                 onClick = { onAction(PairingSetupUserAction.ClearAllNodes) },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.height(30.dp),
                             ) {
                                 Text(
                                     text = stringResource(R.string.setup_clear_all),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.error
+                                    color = MaterialTheme.colorScheme.error,
                                 )
                             }
                         }
                     }
 
-                    // + icon to add new node
+                    // + icon to open full New Node form (Option 2 continuous add flow)
                     FilledIconButton(
                         onClick = { onAction(PairingSetupUserAction.ClickAddNode) },
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
                         ),
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(38.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.setup_add_node_desc)
+                            contentDescription = stringResource(R.string.setup_add_node_desc),
                         )
                     }
                 }
@@ -230,84 +272,84 @@ fun PairingSetupContent(
 
             // Minimum nodes notification if fewer than 2
             if (uiState.nodes.size < PairingSetupViewModel.MIN_NODES_REQUIRED) {
-                item {
+                item(key = "min_nodes_notice") {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = stringResource(R.string.setup_min_nodes_notice),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         }
                     }
                 }
             }
 
-            // Empty State
+            // Empty State guidance
             if (uiState.nodes.isEmpty()) {
-                item {
+                item(key = "empty_state") {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 16.dp),
+                            .padding(top = 8.dp),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        )
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        ),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 40.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                modifier = Modifier.size(64.dp)
+                                modifier = Modifier.size(56.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Group,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(28.dp),
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             Text(
                                 text = stringResource(R.string.setup_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             Text(
                                 text = stringResource(R.string.setup_empty_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -317,14 +359,115 @@ fun PairingSetupContent(
                 items(uiState.nodes, key = { it.id }) { node ->
                     NodeItemCard(
                         node = node,
-                        nodeNamesMap = uiState.nodeNamesMap,
+                        nodesById = uiState.nodesById,
                         onEditClick = { onAction(PairingSetupUserAction.ClickEditNode(node.id)) },
-                        onDeleteClick = { onAction(PairingSetupUserAction.RemoveNode(node.id)) }
+                        onDeleteClick = { onAction(PairingSetupUserAction.RemoveNode(node.id)) },
                     )
                 }
             }
+
+            // Inline Quick-Add Placeholder Card (Option 1 rapid entry)
+            item(key = "quick_add_placeholder") {
+                QuickAddNodeField(
+                    value = uiState.quickAddName,
+                    isSubmittable = uiState.isQuickAddSubmittable,
+                    onValueChange = { onAction(PairingSetupUserAction.UpdateQuickAddName(it)) },
+                    onSubmit = {
+                        if (uiState.isQuickAddSubmittable) {
+                            onAction(PairingSetupUserAction.SubmitQuickAddNode)
+                            quickAddFocusRequester.requestFocus()
+                        } else {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                    },
+                    focusRequester = quickAddFocusRequester,
+                    onFocusChanged = { focused -> isQuickAddFocused = focused },
+                )
+            }
         }
     }
+}
+
+/**
+ * Inline text field styled to match node cards for rapid sequential entry.
+ * Pressing keyboard Done when non-blank saves the node and retains focus on the new blank box;
+ * pressing Done when blank dismisses the keyboard.
+ */
+@Composable
+fun QuickAddNodeField(
+    value: String,
+    isSubmittable: Boolean,
+    onValueChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = {
+            Text(
+                text = stringResource(R.string.setup_quick_add_placeholder),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        },
+        leadingIcon = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.size(34.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.PersonAdd,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        },
+        trailingIcon = {
+            if (isSubmittable) {
+                FilledIconButton(
+                    onClick = onSubmit,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.setup_quick_add_submit_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Words,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(
+            onDone = { onSubmit() },
+        ),
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged { focusState -> onFocusChanged(focusState.isFocused) },
+    )
 }
 
 /**
@@ -333,12 +476,19 @@ fun PairingSetupContent(
 @Composable
 fun NodeItemCard(
     node: Node,
-    nodeNamesMap: Map<String, String>,
+    nodesById: Map<String, Node>,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val exclusionNames = node.exclusionIds.mapNotNull { nodeNamesMap[it] }
+    val exclusionLabels = node.exclusionIds.mapNotNull { excludedId ->
+        val excludedNode = nodesById[excludedId] ?: return@mapNotNull null
+        if (node.id in excludedNode.exclusionIds) {
+            stringResource(R.string.setup_exclusion_mutual_format, excludedNode.name)
+        } else {
+            excludedNode.name
+        }
+    }
 
     Card(
         modifier = modifier
@@ -347,28 +497,28 @@ fun NodeItemCard(
             .clickable(onClick = onEditClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             // Initial Avatar Circle
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = node.name.take(1).uppercase(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
@@ -383,41 +533,41 @@ fun NodeItemCard(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                if (exclusionNames.isEmpty()) {
+                if (exclusionLabels.isEmpty()) {
                     Text(
                         text = stringResource(R.string.setup_no_exclusions),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 2.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Block,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = pluralStringResource(
                                 id = R.plurals.setup_exclusions_count,
-                                count = exclusionNames.size,
-                                exclusionNames.size,
-                                exclusionNames.joinToString(", ")
+                                count = exclusionLabels.size,
+                                exclusionLabels.size,
+                                exclusionLabels.joinToString(", "),
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }
@@ -426,25 +576,25 @@ fun NodeItemCard(
             // Edit & Delete actions
             IconButton(
                 onClick = onEditClick,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = stringResource(R.string.setup_edit_node_desc, node.name),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
             IconButton(
                 onClick = onDeleteClick,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = stringResource(R.string.setup_delete_node_desc, node.name),
                     tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -459,9 +609,9 @@ private fun PairingSetupScreenEmptyPreview() {
             uiState = PairingSetupUiState(
                 mode = PairingMode.TARGET,
                 nodes = emptyList(),
-                isGoEnabled = false
+                isGoEnabled = false,
             ),
-            onAction = {}
+            onAction = {},
         )
     }
 }
@@ -473,15 +623,14 @@ private fun PairingSetupScreenPopulatedPreviewLight() {
         Node(id = "1", name = "Alice", exclusionIds = setOf("2")),
         Node(id = "2", name = "Bob", exclusionIds = setOf("1")),
         Node(id = "3", name = "Charlie", exclusionIds = emptySet()),
-        // Node with a long list of exclusions that truncates with ellipses
         Node(
             id = "4",
             name = "Dana",
-            exclusionIds = setOf("1", "2", "3", "5", "6", "7")
+            exclusionIds = setOf("1", "2", "3", "5", "6", "7"),
         ),
         Node(id = "5", name = "Evan", exclusionIds = emptySet()),
         Node(id = "6", name = "Fiona", exclusionIds = emptySet()),
-        Node(id = "7", name = "George", exclusionIds = emptySet())
+        Node(id = "7", name = "George", exclusionIds = emptySet()),
     )
 
     PerranTheme(darkTheme = false) {
@@ -489,9 +638,10 @@ private fun PairingSetupScreenPopulatedPreviewLight() {
             uiState = PairingSetupUiState(
                 mode = PairingMode.TARGET,
                 nodes = sampleNodes,
-                isGoEnabled = true
+                quickAddName = "Hannah",
+                isGoEnabled = true,
             ),
-            onAction = {}
+            onAction = {},
         )
     }
 }
@@ -503,12 +653,6 @@ private fun PairingSetupScreenPopulatedPreviewDark() {
         Node(id = "1", name = "Alice", exclusionIds = setOf("2")),
         Node(id = "2", name = "Bob", exclusionIds = setOf("1")),
         Node(id = "3", name = "Charlie", exclusionIds = emptySet()),
-        Node(
-            id = "4",
-            name = "Dana",
-            exclusionIds = setOf("1", "2", "3", "5", "6", "7")
-        ),
-        Node(id = "5", name = "Evan", exclusionIds = emptySet())
     )
 
     PerranTheme(darkTheme = true) {
@@ -516,9 +660,9 @@ private fun PairingSetupScreenPopulatedPreviewDark() {
             uiState = PairingSetupUiState(
                 mode = PairingMode.TARGET,
                 nodes = sampleNodes,
-                isGoEnabled = true
+                isGoEnabled = true,
             ),
-            onAction = {}
+            onAction = {},
         )
     }
 }

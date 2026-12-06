@@ -36,6 +36,40 @@ interface NodeDao {
     suspend fun clearAllNodes()
 
     /**
+     * Atomically upserts [node] and synchronizes bidirectional mutual exclusions
+     * on any affected peer nodes in a single transaction.
+     */
+    @Transaction
+    suspend fun saveNodeWithMutualSync(
+        node: NodeEntity,
+        mutualExclusionIds: Set<String>,
+        removedMutualExclusionIds: Set<String>,
+    ) {
+        upsertNode(node)
+
+        val nodesToUpdate = mutableListOf<NodeEntity>()
+        val targetPeerIds = (mutualExclusionIds + removedMutualExclusionIds) - node.id
+
+        for (peerId in targetPeerIds) {
+            val peer = getNodeById(peerId) ?: continue
+            val shouldExcludeCurrent = peerId in mutualExclusionIds && peerId in node.exclusionIds
+            val updatedExclusions = if (shouldExcludeCurrent) {
+                peer.exclusionIds + node.id
+            } else {
+                peer.exclusionIds - node.id
+            }
+
+            if (updatedExclusions != peer.exclusionIds) {
+                nodesToUpdate.add(peer.copy(exclusionIds = updatedExclusions))
+            }
+        }
+
+        if (nodesToUpdate.isNotEmpty()) {
+            upsertNodes(nodesToUpdate)
+        }
+    }
+
+    /**
      * Deletes a node and safely purges references to it from other nodes' exclusions.
      */
     @Transaction
