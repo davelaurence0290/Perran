@@ -4,24 +4,28 @@ import androidx.annotation.StringRes
 import com.example.perran.R
 
 /**
- * Represents the pairing strategies supported by the Perran application.
- * Designed for extensibility so additional modes (such as mutual/reciprocal pairing)
- * can be added seamlessly in the future.
+ * Represents the pairing modes supported by the Perran application.
+ * Each mode declares its minimum pool requirement and supported result views so UI layers
+ * can adapt dynamically as new modes are enabled.
  */
 enum class PairingMode(
     val id: String,
     @get:StringRes val titleRes: Int,
     @get:StringRes val descriptionRes: Int,
-    val isAvailable: Boolean
+    val isAvailable: Boolean,
+    val minNodesRequired: Int = 2,
+    val supportedViewModes: List<ResultsViewMode> = listOf(ResultsViewMode.ROW),
 ) {
     /**
-     * Target mode: Each node is assigned a single target, forming a directed cycle or chain.
+     * Target mode: Each node is assigned a single target, forming directed cycles.
      */
     TARGET(
         id = "target",
         titleRes = R.string.mode_target_title,
         descriptionRes = R.string.mode_target_description,
-        isAvailable = true
+        isAvailable = true,
+        minNodesRequired = 2,
+        supportedViewModes = listOf(ResultsViewMode.ROW, ResultsViewMode.NODE),
     ),
 
     /**
@@ -31,7 +35,9 @@ enum class PairingMode(
         id = "mutual",
         titleRes = R.string.mode_mutual_title,
         descriptionRes = R.string.mode_mutual_description,
-        isAvailable = false
+        isAvailable = false,
+        minNodesRequired = 2,
+        supportedViewModes = listOf(ResultsViewMode.ROW),
     );
 
     companion object {

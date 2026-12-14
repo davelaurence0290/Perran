@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.pairing.PairingEngine
+import com.example.perran.domain.pairing.PairingRequest
 import com.example.perran.domain.repository.NodeRepository
 import com.example.perran.domain.repository.UserSettingsRepository
 import java.util.UUID
@@ -19,19 +21,19 @@ import kotlinx.coroutines.launch
 /**
  * ViewModel responsible for managing nodes selected for pairing,
  * syncing changes with [NodeRepository] and [UserSettingsRepository],
- * and validating readiness to execute.
+ * and evaluating pairing readiness via [PairingEngine].
  */
 class PairingSetupViewModel(
     private val nodeRepository: NodeRepository,
     private val userSettingsRepository: UserSettingsRepository,
+    private val pairingEngine: PairingEngine = PairingEngine.default(),
 ) : ViewModel() {
 
     companion object {
-        const val MIN_NODES_REQUIRED = 2
-
         fun factory(
             nodeRepository: NodeRepository,
             userSettingsRepository: UserSettingsRepository,
+            pairingEngine: PairingEngine = PairingEngine.default(),
         ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -39,6 +41,7 @@ class PairingSetupViewModel(
                     return PairingSetupViewModel(
                         nodeRepository = nodeRepository,
                         userSettingsRepository = userSettingsRepository,
+                        pairingEngine = pairingEngine,
                     ) as T
                 }
             }
@@ -59,9 +62,11 @@ class PairingSetupViewModel(
         viewModelScope.launch {
             nodeRepository.nodes.collect { persistedNodes ->
                 _uiState.update { current ->
+                    val request = PairingRequest(nodes = persistedNodes, mode = current.mode)
                     current.copy(
                         nodes = persistedNodes,
-                        isGoEnabled = persistedNodes.size >= MIN_NODES_REQUIRED,
+                        isGoEnabled = persistedNodes.size >= current.mode.minNodesRequired,
+                        solvability = pairingEngine.checkSolvability(request),
                     )
                 }
             }
@@ -73,7 +78,12 @@ class PairingSetupViewModel(
      */
     fun setPairingMode(mode: PairingMode) {
         _uiState.update { current ->
-            current.copy(mode = mode)
+            val request = PairingRequest(nodes = current.nodes, mode = mode)
+            current.copy(
+                mode = mode,
+                isGoEnabled = current.nodes.size >= mode.minNodesRequired,
+                solvability = pairingEngine.checkSolvability(request),
+            )
         }
         viewModelScope.launch {
             userSettingsRepository.setLastSelectedMode(mode)

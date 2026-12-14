@@ -222,4 +222,55 @@ class PairingSetupViewModelTest {
 
         assertTrue(viewModel.uiState.value.nodes.isEmpty())
     }
+
+    @Test
+    fun saveNode_synchronizesMutualExclusionsAcrossPeers() = runTest {
+        val bob = Node(id = "2", name = "Bob")
+        fakeNodeRepository.seedNodes(listOf(bob))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
+        viewModel.saveNode(
+            node = alice,
+            mutualExclusionIds = setOf("2"),
+            removedMutualExclusionIds = emptySet(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val nodesById = viewModel.uiState.value.nodesById
+        assertEquals(setOf("2"), nodesById["1"]?.exclusionIds)
+        assertEquals(setOf("1"), nodesById["2"]?.exclusionIds)
+
+        // Convert to one-way exclusion: Bob stops excluding Alice, Alice still excludes Bob
+        viewModel.saveNode(
+            node = alice,
+            mutualExclusionIds = emptySet(),
+            removedMutualExclusionIds = setOf("2"),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val updatedNodesById = viewModel.uiState.value.nodesById
+        assertEquals(setOf("2"), updatedNodesById["1"]?.exclusionIds)
+        assertEquals(emptySet<String>(), updatedNodesById["2"]?.exclusionIds)
+    }
+
+    @Test
+    fun observeNodes_evaluatesLiveSolvabilityStatus() = runTest {
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
+        val bob = Node(id = "2", name = "Bob")
+
+        fakeNodeRepository.seedNodes(listOf(alice, bob))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.solvability is com.example.perran.domain.pairing.SolvabilityResult.Unsolvable)
+
+        val charlie = Node(id = "3", name = "Charlie")
+        viewModel.upsertNode(charlie)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            com.example.perran.domain.pairing.SolvabilityResult.Solvable,
+            viewModel.uiState.value.solvability,
+        )
+    }
 }

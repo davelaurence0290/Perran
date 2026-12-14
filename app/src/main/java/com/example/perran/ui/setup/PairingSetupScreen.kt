@@ -270,8 +270,8 @@ fun PairingSetupContent(
                 }
             }
 
-            // Minimum nodes notification if fewer than 2
-            if (uiState.nodes.size < PairingSetupViewModel.MIN_NODES_REQUIRED) {
+            // Minimum nodes notification if fewer than mode minimum
+            if (uiState.nodes.size < uiState.minNodesRequired) {
                 item(key = "min_nodes_notice") {
                     Surface(
                         shape = RoundedCornerShape(12.dp),

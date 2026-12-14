@@ -120,4 +120,41 @@ class RoomNodeRepositoryTest {
 
         assertTrue(repository.getAllNodes().isEmpty())
     }
+
+    @Test
+    fun saveNodeWithMutualSync_addsMutualExclusionToPeerNode() = runTest(testDispatcher) {
+        val bob = Node(id = "2", name = "Bob")
+        repository.upsertNode(bob)
+
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
+        repository.saveNodeWithMutualSync(
+            node = alice,
+            mutualExclusionIds = setOf("2"),
+            removedMutualExclusionIds = emptySet(),
+        )
+
+        val savedAlice = repository.getNodeById("1")
+        val savedBob = repository.getNodeById("2")
+        assertEquals(setOf("2"), savedAlice?.exclusionIds)
+        assertEquals(setOf("1"), savedBob?.exclusionIds)
+    }
+
+    @Test
+    fun saveNodeWithMutualSync_whenMutualRemovedOrConvertedToOneWay_removesFromPeerNode() = runTest(testDispatcher) {
+        repository.upsertNode(Node(id = "1", name = "Alice", exclusionIds = setOf("2", "3")))
+        repository.upsertNode(Node(id = "2", name = "Bob", exclusionIds = setOf("1")))
+        repository.upsertNode(Node(id = "3", name = "Charlie", exclusionIds = setOf("1")))
+
+        // Delete Bob ("2") from Alice's exclusions, and convert Charlie ("3") to one-way on Alice
+        val updatedAlice = Node(id = "1", name = "Alice", exclusionIds = setOf("3"))
+        repository.saveNodeWithMutualSync(
+            node = updatedAlice,
+            mutualExclusionIds = emptySet(),
+            removedMutualExclusionIds = setOf("2", "3"),
+        )
+
+        assertEquals(setOf("3"), repository.getNodeById("1")?.exclusionIds)
+        assertEquals(emptySet<String>(), repository.getNodeById("2")?.exclusionIds)
+        assertEquals(emptySet<String>(), repository.getNodeById("3")?.exclusionIds)
+    }
 }

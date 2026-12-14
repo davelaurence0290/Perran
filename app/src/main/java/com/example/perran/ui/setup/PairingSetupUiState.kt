@@ -3,6 +3,7 @@ package com.example.perran.ui.setup
 import androidx.compose.runtime.Immutable
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.pairing.SolvabilityResult
 
 /**
  * UI State for the Pairing Setup screen.
@@ -13,7 +14,14 @@ data class PairingSetupUiState(
     val nodes: List<Node> = emptyList(),
     val quickAddName: String = "",
     val isGoEnabled: Boolean = false,
+    val solvability: SolvabilityResult = SolvabilityResult.Solvable,
 ) {
+    /**
+     * Minimum number of nodes required by the active [mode].
+     */
+    val minNodesRequired: Int
+        get() = mode.minNodesRequired
+
     /**
      * Map of nodeId to [Node] for resolving exclusion names and mutual relationships.
      */

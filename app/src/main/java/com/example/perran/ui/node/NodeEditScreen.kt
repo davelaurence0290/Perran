@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -35,8 +37,15 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +58,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -145,6 +156,13 @@ fun NodeEditContent(
         }
     }
 
+    // Focus the Name input when the user taps the Edit button next to the node dropdown
+    LaunchedEffect(uiState.isEditMode, uiState.isEditingName) {
+        if (uiState.isEditMode && uiState.isEditingName) {
+            nameFocusRequester.requestFocus()
+        }
+    }
+
     val bannerSubtitle = if (!uiState.isEditMode && uiState.addedCountInSession > 0) {
         pluralStringResource(
             id = R.plurals.node_edit_subtitle_added_count,
@@ -184,7 +202,7 @@ fun NodeEditContent(
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
                         Button(
-                            onClick = { onAction(NodeEditUserAction.Save) },
+                            onClick = { onAction(NodeEditUserAction.DoneEditing) },
                             enabled = uiState.isSaveEnabled,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -202,7 +220,7 @@ fun NodeEditContent(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.node_edit_save_button),
+                                text = stringResource(R.string.node_edit_done_button),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -274,7 +292,7 @@ fun NodeEditContent(
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Name Field
+            // Name Field (Dropdown + Edit toggle in Edit Mode, TextField in New Mode)
             Column {
                 Text(
                     text = stringResource(R.string.node_edit_name_label),
@@ -285,47 +303,61 @@ fun NodeEditContent(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                OutlinedTextField(
-                    value = uiState.name,
-                    onValueChange = { onAction(NodeEditUserAction.UpdateName(it)) },
-                    placeholder = {
-                        Text(text = stringResource(R.string.node_edit_name_placeholder))
-                    },
-                    singleLine = true,
-                    isError = uiState.nameError != null,
-                    supportingText = if (uiState.nameError != null) {
-                        { Text(text = uiState.nameError) }
-                    } else null,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.name.isNotEmpty()) {
-                            IconButton(onClick = { onAction(NodeEditUserAction.UpdateName("")) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Clear,
-                                    contentDescription = stringResource(R.string.node_edit_exclusions_clear_search_desc),
-                                )
+                if (uiState.isEditMode) {
+                    EditModeNameField(
+                        name = uiState.name,
+                        nameError = uiState.nameError,
+                        isEditingName = uiState.isEditingName,
+                        otherPoolNodes = uiState.availablePoolNodes,
+                        nameFocusRequester = nameFocusRequester,
+                        onSelectNode = { onAction(NodeEditUserAction.SelectNodeToEdit(it)) },
+                        onStartEditingName = { onAction(NodeEditUserAction.StartEditingName) },
+                        onFinishEditingName = { onAction(NodeEditUserAction.FinishEditingName) },
+                        onNameChange = { onAction(NodeEditUserAction.UpdateName(it)) },
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = uiState.name,
+                        onValueChange = { onAction(NodeEditUserAction.UpdateName(it)) },
+                        placeholder = {
+                            Text(text = stringResource(R.string.node_edit_name_placeholder))
+                        },
+                        singleLine = true,
+                        isError = uiState.nameError != null,
+                        supportingText = if (uiState.nameError != null) {
+                            { Text(text = uiState.nameError) }
+                        } else null,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingIcon = {
+                            if (uiState.name.isNotEmpty()) {
+                                IconButton(onClick = { onAction(NodeEditUserAction.UpdateName("")) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = stringResource(R.string.node_edit_exclusions_clear_search_desc),
+                                    )
+                                }
                             }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Done,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(nameFocusRequester),
-                )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Done,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(nameFocusRequester),
+                    )
+                }
             }
 
             // Exclusions Section
@@ -599,6 +631,203 @@ fun NodeEditContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Name selector dropdown paired with an inline edit button for Edit Node mode.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditModeNameField(
+    name: String,
+    nameError: String?,
+    isEditingName: Boolean,
+    otherPoolNodes: List<Node>,
+    nameFocusRequester: FocusRequester,
+    onSelectNode: (String) -> Unit,
+    onStartEditingName: () -> Unit,
+    onFinishEditingName: () -> Unit,
+    onNameChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var isDropdownExpanded by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (isEditingName) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = onNameChange,
+                    placeholder = {
+                        Text(text = stringResource(R.string.node_edit_name_placeholder))
+                    },
+                    singleLine = true,
+                    isError = nameError != null,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingIcon = {
+                        if (name.isNotEmpty()) {
+                            IconButton(onClick = { onNameChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = stringResource(R.string.node_edit_exclusions_clear_search_desc),
+                                )
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onFinishEditingName() },
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(nameFocusRequester),
+                )
+            } else {
+                ExposedDropdownMenuBox(
+                    expanded = isDropdownExpanded,
+                    onExpandedChange = { isDropdownExpanded = it },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = stringResource(R.string.node_edit_name_switch_desc),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = isDropdownExpanded)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = isDropdownExpanded,
+                        onDismissRequest = { isDropdownExpanded = false },
+                    ) {
+                        if (otherPoolNodes.isEmpty()) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.node_edit_name_no_other_nodes),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                enabled = false,
+                                onClick = {},
+                            )
+                        } else {
+                            otherPoolNodes.forEach { poolNode ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = poolNode.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = poolNode.name.take(1).uppercase(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        isDropdownExpanded = false
+                                        onSelectNode(poolNode.id)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            FilledTonalIconButton(
+                onClick = {
+                    isDropdownExpanded = false
+                    if (isEditingName) {
+                        onFinishEditingName()
+                    } else {
+                        onStartEditingName()
+                    }
+                },
+                enabled = !isEditingName || name.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                colors = if (isEditingName) {
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    IconButtonDefaults.filledTonalIconButtonColors()
+                },
+                modifier = Modifier.size(52.dp),
+            ) {
+                Icon(
+                    imageVector = if (isEditingName) Icons.Default.Check else Icons.Default.Edit,
+                    contentDescription = if (isEditingName) {
+                        stringResource(R.string.node_edit_name_done_desc)
+                    } else {
+                        stringResource(R.string.node_edit_name_edit_desc)
+                    },
+                )
+            }
+        }
+
+        if (isEditingName && nameError != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = nameError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 16.dp),
+            )
         }
     }
 }

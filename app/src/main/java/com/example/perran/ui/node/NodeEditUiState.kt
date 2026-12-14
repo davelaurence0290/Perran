@@ -10,6 +10,7 @@ import com.example.perran.domain.model.Node
 data class NodeEditUiState(
     val nodeId: String = "",
     val isEditMode: Boolean = false,
+    val isEditingName: Boolean = false,
     val name: String = "",
     val nameError: String? = null,
     val selectedExclusionIds: Set<String> = emptySet(),
@@ -50,11 +51,14 @@ data class NodeEditUiState(
  */
 sealed interface NodeEditUserAction {
     data class UpdateName(val name: String) : NodeEditUserAction
+    data class SelectNodeToEdit(val nodeId: String) : NodeEditUserAction
+    data object StartEditingName : NodeEditUserAction
+    data object FinishEditingName : NodeEditUserAction
     data class UpdateSearchQuery(val query: String) : NodeEditUserAction
     data class ToggleExclusion(val nodeId: String) : NodeEditUserAction
     data class ToggleMutualExclusion(val nodeId: String) : NodeEditUserAction
     data class RemoveExclusion(val nodeId: String) : NodeEditUserAction
-    data object Save : NodeEditUserAction
+    data object DoneEditing : NodeEditUserAction
     data object SaveAndAddAnother : NodeEditUserAction
     data object DoneAdding : NodeEditUserAction
     data object Cancel : NodeEditUserAction

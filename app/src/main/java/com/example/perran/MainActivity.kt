@@ -61,6 +61,7 @@ fun PerranAppNavigation(
         factory = PairingSetupViewModel.factory(
             nodeRepository = appContainer.nodeRepository,
             userSettingsRepository = appContainer.userSettingsRepository,
+            pairingEngine = appContainer.pairingEngine,
         ),
     )
 
@@ -142,7 +143,7 @@ fun PerranAppNavigation(
             is PerranScreen.PairingResults -> {
                 val resultsViewModel: PairingResultsViewModel = viewModel(
                     key = currentScreen.pairingRunId,
-                    factory = PairingResultsViewModel.factory(appContainer.targetPairingStrategy),
+                    factory = PairingResultsViewModel.factory(appContainer.pairingEngine),
                 )
 
                 PairingResultsScreen(

@@ -48,6 +48,10 @@
     <string name="node_edit_name_label">Name</string>
     <string name="node_edit_name_placeholder">e.g. Alice</string>
     <string name="node_edit_name_error_empty">Name cannot be blank</string>
+    <string name="node_edit_name_edit_desc">Edit name</string>
+    <string name="node_edit_name_done_desc">Finish editing name</string>
+    <string name="node_edit_name_switch_desc">Switch node to edit</string>
+    <string name="node_edit_name_no_other_nodes">No other nodes in pool</string>
     <string name="node_edit_exclusions_title">Exclusions</string>
     <string name="node_edit_exclusions_subtitle">Disallow pairing with other nodes</string>
     <string name="node_edit_exclusions_search_placeholder">Search</string>
@@ -79,4 +83,7 @@
     <string name="results_empty_title">No Pairings Available</string>
     <string name="results_empty_subtitle">At least 2 nodes are needed to generate pairings.</string>
     <string name="results_arrow_content_desc">targets</string>
+    <string name="results_mutual_content_desc">mutually paired with</string>
+    <string name="results_group_title">Group %1$d</string>
+    <string name="results_node_view_placeholder">Graphical node view is coming soon.</string>
 </resources>

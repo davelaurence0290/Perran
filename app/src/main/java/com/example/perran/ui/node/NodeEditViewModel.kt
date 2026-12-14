@@ -25,6 +25,7 @@ class NodeEditViewModel : ViewModel() {
     val navigationEvents = _navigationEvents.receiveAsFlow()
 
     private var isInitialized = false
+    private var latestAllPoolNodes: List<Node> = emptyList()
 
     /**
      * Initializes the screen with either an existing node to edit or sets up a brand new node.
@@ -32,19 +33,17 @@ class NodeEditViewModel : ViewModel() {
     fun initialize(nodeToEdit: Node?, allPoolNodes: List<Node>) {
         if (isInitialized) return
         isInitialized = true
+        latestAllPoolNodes = allPoolNodes
 
         if (nodeToEdit != null) {
             val otherNodes = allPoolNodes.filterNot { it.id == nodeToEdit.id }
-            val detectedMutualIds = nodeToEdit.exclusionIds
-                .filter { excludedId ->
-                    otherNodes.any { it.id == excludedId && nodeToEdit.id in it.exclusionIds }
-                }
-                .toSet()
+            val detectedMutualIds = detectMutualExclusionIds(nodeToEdit, otherNodes)
 
             _uiState.update { current ->
                 current.copy(
                     nodeId = nodeToEdit.id,
                     isEditMode = true,
+                    isEditingName = false,
                     name = nodeToEdit.name,
                     selectedExclusionIds = nodeToEdit.exclusionIds,
                     mutualExclusionIds = detectedMutualIds,
@@ -58,6 +57,7 @@ class NodeEditViewModel : ViewModel() {
                 current.copy(
                     nodeId = UUID.randomUUID().toString(),
                     isEditMode = false,
+                    isEditingName = false,
                     name = "",
                     selectedExclusionIds = emptySet(),
                     mutualExclusionIds = emptySet(),
@@ -70,10 +70,11 @@ class NodeEditViewModel : ViewModel() {
     }
 
     /**
-     * Keeps the exclusion candidate pool synchronized as new nodes are saved during continuous add mode.
+     * Keeps the exclusion and node-switcher pools synchronized with repository updates.
      */
     fun updatePoolNodes(allPoolNodes: List<Node>) {
         if (!isInitialized) return
+        latestAllPoolNodes = allPoolNodes
         _uiState.update { current ->
             val filtered = if (current.isEditMode) {
                 allPoolNodes.filterNot { it.id == current.nodeId }
@@ -98,6 +99,49 @@ class NodeEditViewModel : ViewModel() {
                         nameError = if (!isNotBlank && current.name.isNotEmpty()) "Name cannot be blank" else null,
                         isSaveEnabled = isNotBlank,
                     )
+                }
+                if (_uiState.value.isEditMode && isNotBlank) {
+                    persistCurrentEditIfNeeded()
+                }
+            }
+
+            is NodeEditUserAction.SelectNodeToEdit -> {
+                if (!_uiState.value.isEditMode) return
+                val targetNode = latestAllPoolNodes.firstOrNull { it.id == action.nodeId } ?: return
+                val otherNodes = latestAllPoolNodes.filterNot { it.id == targetNode.id }
+                val detectedMutualIds = detectMutualExclusionIds(targetNode, otherNodes)
+
+                _uiState.update { current ->
+                    current.copy(
+                        nodeId = targetNode.id,
+                        isEditingName = false,
+                        name = targetNode.name,
+                        nameError = null,
+                        selectedExclusionIds = targetNode.exclusionIds,
+                        mutualExclusionIds = detectedMutualIds,
+                        initialMutualExclusionIds = detectedMutualIds,
+                        availablePoolNodes = otherNodes,
+                        searchQuery = "",
+                        isSaveEnabled = targetNode.name.isNotBlank(),
+                    )
+                }
+            }
+
+            is NodeEditUserAction.StartEditingName -> {
+                if (!_uiState.value.isEditMode) return
+                _uiState.update { current ->
+                    current.copy(isEditingName = true)
+                }
+            }
+
+            is NodeEditUserAction.FinishEditingName -> {
+                if (!_uiState.value.isEditMode) return
+                _uiState.update { current ->
+                    if (current.name.isBlank()) {
+                        current.copy(nameError = "Name cannot be blank")
+                    } else {
+                        current.copy(isEditingName = false, nameError = null)
+                    }
                 }
             }
 
@@ -125,6 +169,9 @@ class NodeEditViewModel : ViewModel() {
                         mutualExclusionIds = updatedMutuals,
                     )
                 }
+                if (_uiState.value.isEditMode) {
+                    persistCurrentEditIfNeeded()
+                }
             }
 
             is NodeEditUserAction.ToggleMutualExclusion -> {
@@ -150,6 +197,9 @@ class NodeEditViewModel : ViewModel() {
                         )
                     }
                 }
+                if (_uiState.value.isEditMode) {
+                    persistCurrentEditIfNeeded()
+                }
             }
 
             is NodeEditUserAction.RemoveExclusion -> {
@@ -159,18 +209,14 @@ class NodeEditViewModel : ViewModel() {
                         mutualExclusionIds = current.mutualExclusionIds - action.nodeId,
                     )
                 }
+                if (_uiState.value.isEditMode) {
+                    persistCurrentEditIfNeeded()
+                }
             }
 
-            is NodeEditUserAction.Save -> {
-                val payload = buildSavePayloadOrNull() ?: return
+            is NodeEditUserAction.DoneEditing -> {
                 viewModelScope.launch {
-                    _navigationEvents.send(
-                        NodeEditNavigationEvent.NodeSavedAndExit(
-                            node = payload.node,
-                            mutualExclusionIds = payload.mutualExclusionIds,
-                            removedMutualExclusionIds = payload.removedMutualExclusionIds,
-                        )
-                    )
+                    _navigationEvents.send(NodeEditNavigationEvent.NavigateBack)
                 }
             }
 
@@ -185,17 +231,12 @@ class NodeEditViewModel : ViewModel() {
                         )
                     )
                 }
+                val updatedPool = applySavePayloadToPool(latestAllPoolNodes, payload)
+                latestAllPoolNodes = updatedPool
                 _uiState.update { current ->
-                    val updatedExistingPool = current.availablePoolNodes.map { peer ->
-                        if (peer.id in payload.mutualExclusionIds) {
-                            peer.copy(exclusionIds = peer.exclusionIds + payload.node.id)
-                        } else {
-                            peer
-                        }
-                    }
-                    val updatedPool = (updatedExistingPool + payload.node).distinctBy { it.id }
                     current.copy(
                         nodeId = UUID.randomUUID().toString(),
+                        isEditingName = false,
                         name = "",
                         nameError = null,
                         selectedExclusionIds = emptySet(),
@@ -232,6 +273,55 @@ class NodeEditViewModel : ViewModel() {
                     _navigationEvents.send(NodeEditNavigationEvent.NavigateBack)
                 }
             }
+        }
+    }
+
+    private fun persistCurrentEditIfNeeded() {
+        val payload = buildSavePayloadOrNull() ?: return
+        viewModelScope.launch {
+            _navigationEvents.send(
+                NodeEditNavigationEvent.NodeSavedAndContinue(
+                    node = payload.node,
+                    mutualExclusionIds = payload.mutualExclusionIds,
+                    removedMutualExclusionIds = payload.removedMutualExclusionIds,
+                )
+            )
+        }
+        val updatedPool = applySavePayloadToPool(latestAllPoolNodes, payload)
+        latestAllPoolNodes = updatedPool
+        _uiState.update { current ->
+            current.copy(
+                initialMutualExclusionIds = payload.mutualExclusionIds,
+                availablePoolNodes = updatedPool.filterNot { it.id == payload.node.id },
+            )
+        }
+    }
+
+    private fun detectMutualExclusionIds(node: Node, otherNodes: List<Node>): Set<String> {
+        return node.exclusionIds
+            .filter { excludedId ->
+                otherNodes.any { (it.id == excludedId) && (node.id in it.exclusionIds) }
+            }
+            .toSet()
+    }
+
+    private fun applySavePayloadToPool(pool: List<Node>, payload: SavePayload): List<Node> {
+        val updatedPeers = pool.map { peer ->
+            when {
+                peer.id == payload.node.id -> payload.node
+                (peer.id in payload.mutualExclusionIds) && (peer.id in payload.node.exclusionIds) -> {
+                    peer.copy(exclusionIds = peer.exclusionIds + payload.node.id)
+                }
+                peer.id in payload.removedMutualExclusionIds -> {
+                    peer.copy(exclusionIds = peer.exclusionIds - payload.node.id)
+                }
+                else -> peer
+            }
+        }
+        return if (updatedPeers.any { it.id == payload.node.id }) {
+            updatedPeers
+        } else {
+            updatedPeers + payload.node
         }
     }
 

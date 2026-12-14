@@ -2,15 +2,11 @@ package com.example.perran.ui.results
 
 import androidx.compose.runtime.Immutable
 import com.example.perran.domain.model.NodePairing
+import com.example.perran.domain.model.PairingAssignment
 import com.example.perran.domain.model.PairingMode
-
-/**
- * Supported view layouts on the Results screen.
- */
-enum class ResultsViewMode {
-    ROW,
-    NODE
-}
+import com.example.perran.domain.model.PairingResult
+import com.example.perran.domain.model.ResultsViewMode
+import com.example.perran.domain.pairing.SolvabilityResult
 
 /**
  * UI State for the Pairing Results screen.
@@ -18,11 +14,25 @@ enum class ResultsViewMode {
 @Immutable
 data class PairingResultsUiState(
     val mode: PairingMode = PairingMode.DEFAULT_MODE,
-    val viewMode: ResultsViewMode = ResultsViewMode.ROW,
-    val pairings: List<NodePairing> = emptyList(),
+    val viewMode: ResultsViewMode = ResultsViewMode.DEFAULT_VIEW_MODE,
+    val availableViewModes: List<ResultsViewMode> = mode.supportedViewModes,
+    val result: PairingResult? = null,
+    val solvabilityError: SolvabilityResult.Unsolvable? = null,
     val errorMessage: String? = null,
-    val isRegenerating: Boolean = false
-)
+    val isRegenerating: Boolean = false,
+) {
+    /**
+     * All generated assignments regardless of pairing mode.
+     */
+    val assignments: List<PairingAssignment>
+        get() = result?.assignments.orEmpty()
+
+    /**
+     * Convenience view of directed pairings when running Target Mode.
+     */
+    val pairings: List<NodePairing>
+        get() = result?.directedPairings.orEmpty()
+}
 
 /**
  * User actions that can be triggered on the Results UI.

@@ -3,6 +3,8 @@ package com.example.perran.ui.results
 import app.cash.turbine.test
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.model.ResultsViewMode
+import com.example.perran.domain.pairing.UnsolvableReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -38,7 +41,7 @@ class PairingResultsViewModelTest {
         val nodes = listOf(
             Node(id = "1", name = "Alice"),
             Node(id = "2", name = "Bob"),
-            Node(id = "3", name = "Charlie")
+            Node(id = "3", name = "Charlie"),
         )
 
         viewModel.initialize(mode = PairingMode.TARGET, nodes = nodes)
@@ -46,8 +49,25 @@ class PairingResultsViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(PairingMode.TARGET, state.mode)
         assertEquals(ResultsViewMode.ROW, state.viewMode)
+        assertEquals(listOf(ResultsViewMode.ROW, ResultsViewMode.NODE), state.availableViewModes)
         assertEquals(3, state.pairings.size)
+        assertEquals(3, state.assignments.size)
+        assertNull(state.solvabilityError)
         assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun initialize_whenUnsolvable_exposesStructuredSolvabilityError() {
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
+        val bob = Node(id = "2", name = "Bob")
+
+        viewModel.initialize(mode = PairingMode.TARGET, nodes = listOf(alice, bob))
+
+        val state = viewModel.uiState.value
+        assertTrue(state.pairings.isEmpty())
+        assertNotNull(state.solvabilityError)
+        assertEquals(UnsolvableReason.CONSTRAINTS_TOO_RESTRICTIVE, state.solvabilityError?.reason)
+        assertNotNull(state.errorMessage)
     }
 
     @Test
@@ -61,7 +81,7 @@ class PairingResultsViewModelTest {
         val nodes = listOf(
             Node(id = "1", name = "Alice"),
             Node(id = "2", name = "Bob"),
-            Node(id = "3", name = "Charlie")
+            Node(id = "3", name = "Charlie"),
         )
         viewModel.initialize(mode = PairingMode.TARGET, nodes = nodes)
         assertEquals(3, viewModel.uiState.value.pairings.size)

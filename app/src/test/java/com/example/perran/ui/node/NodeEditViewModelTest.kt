@@ -136,44 +136,103 @@ class NodeEditViewModelTest {
     }
 
     @Test
-    fun save_whenValid_emitsNodeSavedAndExitEvent() = runTest {
-        viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(Node(id = "2", name = "Bob")))
-        viewModel.onAction(NodeEditUserAction.UpdateName("  Alice  "))
-        viewModel.onAction(NodeEditUserAction.ToggleExclusion("2"))
+    fun updateName_inEditMode_persistsImmediatelyWhenValidAndIgnoresBlank() = runTest {
+        val alice = Node(id = "node-1", name = "Alice")
+        val bob = Node(id = "node-2", name = "Bob")
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob))
 
         viewModel.navigationEvents.test {
-            viewModel.onAction(NodeEditUserAction.Save)
+            viewModel.onAction(NodeEditUserAction.UpdateName("   "))
+            testDispatcher.scheduler.advanceUntilIdle()
+            expectNoEvents()
+            assertFalse(viewModel.uiState.value.isSaveEnabled)
+
+            viewModel.onAction(NodeEditUserAction.UpdateName("  Alice Updated  "))
             testDispatcher.scheduler.advanceUntilIdle()
 
-            val event = awaitItem()
-            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndExit)
-            val savedNode = (event as NodeEditNavigationEvent.NodeSavedAndExit).node
-            assertEquals("Alice", savedNode.name)
-            assertEquals(setOf("2"), savedNode.exclusionIds)
+            val event = awaitItem() as NodeEditNavigationEvent.NodeSavedAndContinue
+            assertEquals("node-1", event.node.id)
+            assertEquals("Alice Updated", event.node.name)
+            assertTrue(viewModel.uiState.value.isSaveEnabled)
             cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
-    fun save_inEditMode_emitsNodeSavedAndExitWithExistingId() = runTest {
+    fun toggleExclusion_inEditMode_persistsImmediately() = runTest {
         val alice = Node(id = "node-1", name = "Alice")
         val bob = Node(id = "node-2", name = "Bob")
         viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob))
-        viewModel.onAction(NodeEditUserAction.UpdateName("Alice Updated"))
-        viewModel.onAction(NodeEditUserAction.ToggleExclusion("node-2"))
 
         viewModel.navigationEvents.test {
-            viewModel.onAction(NodeEditUserAction.Save)
+            viewModel.onAction(NodeEditUserAction.ToggleExclusion("node-2"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem() as NodeEditNavigationEvent.NodeSavedAndContinue
+            assertEquals("node-1", event.node.id)
+            assertEquals(setOf("node-2"), event.node.exclusionIds)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun doneEditing_emitsNavigateBackEvent() = runTest {
+        val alice = Node(id = "node-1", name = "Alice")
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice))
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.DoneEditing)
             testDispatcher.scheduler.advanceUntilIdle()
 
             val event = awaitItem()
-            assertTrue(event is NodeEditNavigationEvent.NodeSavedAndExit)
-            val savedNode = (event as NodeEditNavigationEvent.NodeSavedAndExit).node
-            assertEquals("node-1", savedNode.id)
-            assertEquals("Alice Updated", savedNode.name)
-            assertEquals(setOf("node-2"), savedNode.exclusionIds)
+            assertTrue(event is NodeEditNavigationEvent.NavigateBack)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun startAndFinishEditingName_togglesNameEditMode() {
+        val alice = Node(id = "node-1", name = "Alice")
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice))
+        assertFalse(viewModel.uiState.value.isEditingName)
+
+        viewModel.onAction(NodeEditUserAction.StartEditingName)
+        assertTrue(viewModel.uiState.value.isEditingName)
+
+        viewModel.onAction(NodeEditUserAction.UpdateName(""))
+        viewModel.onAction(NodeEditUserAction.FinishEditingName)
+        // Stays in name edit mode when blank
+        assertTrue(viewModel.uiState.value.isEditingName)
+
+        viewModel.onAction(NodeEditUserAction.UpdateName("Alicia"))
+        viewModel.onAction(NodeEditUserAction.FinishEditingName)
+        assertFalse(viewModel.uiState.value.isEditingName)
+    }
+
+    @Test
+    fun selectNodeToEdit_switchesActiveNodePreservingInstantEdits() = runTest {
+        val alice = Node(id = "1", name = "Alice", exclusionIds = emptySet())
+        val bob = Node(id = "2", name = "Bob", exclusionIds = emptySet())
+        val charlie = Node(id = "3", name = "Charlie", exclusionIds = emptySet())
+
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob, charlie))
+        viewModel.onAction(NodeEditUserAction.StartEditingName)
+        viewModel.onAction(NodeEditUserAction.UpdateSearchQuery("Bo"))
+        viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("2"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Switch via dropdown to Bob
+        viewModel.onAction(NodeEditUserAction.SelectNodeToEdit("2"))
+
+        val state = viewModel.uiState.value
+        assertEquals("2", state.nodeId)
+        assertEquals("Bob", state.name)
+        assertFalse(state.isEditingName)
+        assertEquals("", state.searchQuery)
+        // Bob should now have Alice ("1") mutually excluded from the instant save
+        assertEquals(setOf("1"), state.selectedExclusionIds)
+        assertTrue(state.isMutualExclusion("1"))
+        assertEquals(setOf("1", "3"), state.availablePoolNodes.map { it.id }.toSet())
     }
 
     @Test
@@ -280,6 +339,98 @@ class NodeEditViewModelTest {
 
             val event = awaitItem()
             assertTrue(event is NodeEditNavigationEvent.NavigateBack)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun initialize_detectsExistingMutualExclusionsFromPoolNodes() {
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2", "3"))
+        val bob = Node(id = "2", name = "Bob", exclusionIds = setOf("1"))
+        val charlie = Node(id = "3", name = "Charlie", exclusionIds = emptySet())
+
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob, charlie))
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isMutualExclusion("2"))
+        assertFalse(state.isMutualExclusion("3"))
+        assertEquals(setOf("2"), state.mutualExclusionIds)
+        assertEquals(setOf("2"), state.initialMutualExclusionIds)
+    }
+
+    @Test
+    fun toggleMutualExclusion_addsUpgradesAndDowngradesCorrectly() {
+        val bob = Node(id = "2", name = "Bob")
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(bob))
+
+        // 1-tap adds exclusion and marks mutual
+        viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("2"))
+        assertTrue(viewModel.uiState.value.selectedExclusionIds.contains("2"))
+        assertTrue(viewModel.uiState.value.isMutualExclusion("2"))
+
+        // Tapping again converts mutual back to one-way while keeping exclusion
+        viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("2"))
+        assertTrue(viewModel.uiState.value.selectedExclusionIds.contains("2"))
+        assertFalse(viewModel.uiState.value.isMutualExclusion("2"))
+
+        // Tapping again upgrades one-way back to mutual
+        viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("2"))
+        assertTrue(viewModel.uiState.value.selectedExclusionIds.contains("2"))
+        assertTrue(viewModel.uiState.value.isMutualExclusion("2"))
+    }
+
+    @Test
+    fun removeOrConvertMutual_inEditMode_immediatelyEmitsRemovedMutualIds() = runTest {
+        val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2", "3"))
+        val bob = Node(id = "2", name = "Bob", exclusionIds = setOf("1"))
+        val charlie = Node(id = "3", name = "Charlie", exclusionIds = setOf("1"))
+
+        viewModel.initialize(nodeToEdit = alice, allPoolNodes = listOf(alice, bob, charlie))
+
+        viewModel.navigationEvents.test {
+            // Delete Bob exclusion completely -> instant save removes mutual on Bob
+            viewModel.onAction(NodeEditUserAction.RemoveExclusion("2"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val removeEvent = awaitItem() as NodeEditNavigationEvent.NodeSavedAndContinue
+            assertEquals(setOf("3"), removeEvent.node.exclusionIds)
+            assertEquals(setOf("3"), removeEvent.mutualExclusionIds)
+            assertEquals(setOf("2"), removeEvent.removedMutualExclusionIds)
+
+            // Convert Charlie to one-way -> instant save removes mutual on Charlie only
+            viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("3"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val convertEvent = awaitItem() as NodeEditNavigationEvent.NodeSavedAndContinue
+            assertEquals(setOf("3"), convertEvent.node.exclusionIds)
+            assertEquals(emptySet<String>(), convertEvent.mutualExclusionIds)
+            assertEquals(setOf("3"), convertEvent.removedMutualExclusionIds)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun saveAndAddAnother_withMutualExclusion_emitsMutualIdsAndUpdatesPool() = runTest {
+        val bob = Node(id = "2", name = "Bob")
+        viewModel.initialize(nodeToEdit = null, allPoolNodes = listOf(bob))
+        val firstId = viewModel.uiState.value.nodeId
+
+        viewModel.onAction(NodeEditUserAction.UpdateName("Alice"))
+        viewModel.onAction(NodeEditUserAction.ToggleMutualExclusion("2"))
+
+        viewModel.navigationEvents.test {
+            viewModel.onAction(NodeEditUserAction.SaveAndAddAnother)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem() as NodeEditNavigationEvent.NodeSavedAndContinue
+            assertEquals(setOf("2"), event.mutualExclusionIds)
+            assertEquals(emptySet<String>(), event.removedMutualExclusionIds)
+
+            val nextState = viewModel.uiState.value
+            val updatedBobInPool = nextState.availablePoolNodes.first { it.id == "2" }
+            assertTrue(firstId in updatedBobInPool.exclusionIds)
+            assertTrue(nextState.mutualExclusionIds.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }
