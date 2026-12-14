@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.domain.pairing.PairingEngine
 import com.example.perran.domain.pairing.PairingRequest
 import com.example.perran.domain.repository.NodeRepository
@@ -62,15 +63,42 @@ class PairingSetupViewModel(
         viewModelScope.launch {
             nodeRepository.nodes.collect { persistedNodes ->
                 _uiState.update { current ->
-                    val request = PairingRequest(nodes = persistedNodes, mode = current.mode)
-                    current.copy(
+                    buildUpdatedState(
+                        current = current,
                         nodes = persistedNodes,
-                        isGoEnabled = persistedNodes.size >= current.mode.minNodesRequired,
-                        solvability = pairingEngine.checkSolvability(request),
                     )
                 }
             }
         }
+    }
+
+    private fun buildUpdatedState(
+        current: PairingSetupUiState,
+        nodes: List<Node> = current.nodes,
+        mode: PairingMode = current.mode,
+        groupSize: Int = current.groupSize,
+    ): PairingSetupUiState {
+        val normalizedGroupSize = groupSize.coerceAtLeast(PairingConfig.Mutual.MIN_GROUP_SIZE)
+        val config = when (mode) {
+            PairingMode.TARGET -> PairingConfig.Target
+            PairingMode.MUTUAL -> PairingConfig.Mutual(groupSize = normalizedGroupSize)
+        }
+        val isGoEnabled = when (mode) {
+            PairingMode.TARGET -> nodes.size >= mode.minNodesRequired
+            PairingMode.MUTUAL -> nodes.size >= normalizedGroupSize && nodes.size % normalizedGroupSize == 0
+        }
+        val request = PairingRequest(
+            nodes = nodes,
+            mode = mode,
+            config = config,
+        )
+        return current.copy(
+            mode = mode,
+            groupSize = normalizedGroupSize,
+            nodes = nodes,
+            isGoEnabled = isGoEnabled,
+            solvability = pairingEngine.checkSolvability(request),
+        )
     }
 
     /**
@@ -78,11 +106,9 @@ class PairingSetupViewModel(
      */
     fun setPairingMode(mode: PairingMode) {
         _uiState.update { current ->
-            val request = PairingRequest(nodes = current.nodes, mode = mode)
-            current.copy(
+            buildUpdatedState(
+                current = current,
                 mode = mode,
-                isGoEnabled = current.nodes.size >= mode.minNodesRequired,
-                solvability = pairingEngine.checkSolvability(request),
             )
         }
         viewModelScope.launch {
@@ -157,6 +183,15 @@ class PairingSetupViewModel(
             is PairingSetupUserAction.ClickBack -> {
                 viewModelScope.launch {
                     _navigationEvents.send(PairingSetupNavigationEvent.NavigateBack)
+                }
+            }
+
+            is PairingSetupUserAction.UpdateGroupSize -> {
+                _uiState.update { current ->
+                    buildUpdatedState(
+                        current = current,
+                        groupSize = action.groupSize,
+                    )
                 }
             }
 

@@ -149,6 +149,7 @@ fun PerranAppNavigation(
                 PairingResultsScreen(
                     mode = setupUiState.mode,
                     nodes = setupUiState.nodes,
+                    config = setupUiState.pairingConfig,
                     viewModel = resultsViewModel,
                     onNavigateBack = {
                         if (backstack.size > 1) {

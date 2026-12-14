@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.perran.data.local.PerranDatabase
 import com.example.perran.data.repository.RoomNodeRepository
 import com.example.perran.data.repository.RoomUserSettingsRepository
+import com.example.perran.domain.pairing.MutualPairingStrategy
 import com.example.perran.domain.pairing.PairingConstraintResolver
 import com.example.perran.domain.pairing.PairingEngine
 import com.example.perran.domain.pairing.TargetPairingStrategy
@@ -44,6 +45,7 @@ class DefaultPerranContainer(private val context: Context) : PerranContainer {
         PairingEngine(
             strategies = setOf(
                 TargetPairingStrategy(constraintResolver = constraintResolver),
+                MutualPairingStrategy(constraintResolver = constraintResolver),
             ),
         )
     }

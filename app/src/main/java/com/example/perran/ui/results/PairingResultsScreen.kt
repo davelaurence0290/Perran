@@ -3,7 +3,6 @@ package com.example.perran.ui.results
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,13 +24,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +62,7 @@ import com.example.perran.domain.model.PairingAssignment
 import com.example.perran.domain.model.PairingMode
 import com.example.perran.domain.model.PairingResult
 import com.example.perran.domain.model.ResultsViewMode
+import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.ui.components.PerranTopBanner
 import com.example.perran.ui.theme.PerranTheme
 
@@ -75,10 +75,11 @@ fun PairingResultsScreen(
     nodes: List<Node>,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    config: PairingConfig = PairingConfig.defaultFor(mode),
     viewModel: PairingResultsViewModel = viewModel(),
 ) {
-    LaunchedEffect(mode, nodes) {
-        viewModel.initialize(mode, nodes)
+    LaunchedEffect(mode, nodes, config) {
+        viewModel.initialize(mode = mode, nodes = nodes, config = config)
     }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,12 +109,17 @@ fun PairingResultsContent(
     onAction: (PairingResultsUserAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bannerSubtitle = when (uiState.mode) {
+        PairingMode.TARGET -> stringResource(R.string.results_subtitle)
+        PairingMode.MUTUAL -> stringResource(R.string.results_subtitle_mutual)
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             PerranTopBanner(
                 title = stringResource(R.string.results_title),
-                subtitle = stringResource(R.string.results_subtitle),
+                subtitle = bannerSubtitle,
                 showBackButton = true,
                 onBackClick = { onAction(PairingResultsUserAction.Back) },
                 trailingContent = {
@@ -376,9 +382,14 @@ private fun RowResultsView(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
+                val summaryPluralRes = if (assignments.firstOrNull() is GroupPairing) {
+                    R.plurals.results_summary_groups_count
+                } else {
+                    R.plurals.results_summary_count
+                }
                 Text(
                     text = pluralStringResource(
-                        id = R.plurals.results_summary_count,
+                        id = summaryPluralRes,
                         count = assignments.size,
                         assignments.size,
                     ),
@@ -532,6 +543,7 @@ fun PairingRowCard(
 
 /**
  * Card displaying a reciprocal two-way [MutualPairing] assignment.
+ * Matches [PairingRowCard]'s two-column layout with a centered bi-directional arrow.
  */
 @Composable
 fun MutualPairingRowCard(
@@ -555,16 +567,39 @@ fun MutualPairingRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = pairing.first.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // First Node (Left side)
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = pairing.first.name.take(1).uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
 
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Text(
+                    text = pairing.first.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Bi-directional Arrow (Center)
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
@@ -582,22 +617,46 @@ fun MutualPairingRowCard(
                 }
             }
 
-            Text(
-                text = pairing.second.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // Second Node (Right side)
+            Row(
                 modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(
+                    text = pairing.second.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = pairing.second.name.take(1).uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 /**
- * Card displaying a [GroupPairing] partition for Group Mode.
+ * Card displaying a [GroupPairing] partition as a single-column vertical list of members.
  */
 @Composable
 fun GroupPairingCard(
@@ -618,23 +677,76 @@ fun GroupPairingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.results_group_title, group.groupNumber),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                group.members.forEach { member ->
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(text = member.name) },
+                Text(
+                    text = stringResource(R.string.results_group_title, group.groupNumber),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                ) {
+                    Text(
+                        text = pluralStringResource(
+                            id = R.plurals.results_group_member_count,
+                            count = group.members.size,
+                            group.members.size,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            group.members.forEachIndexed { index, member ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = member.name.take(1).uppercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Text(
+                        text = member.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (index < group.members.lastIndex) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     )
                 }
             }
@@ -693,6 +805,58 @@ private fun PairingResultsScreenPreviewDark() {
                 result = PairingResult(
                     mode = PairingMode.TARGET,
                     assignments = samplePairings,
+                ),
+            ),
+            onAction = {},
+        )
+    }
+}
+
+@Preview(name = "Pairing Results - Mutual Pairs", showBackground = true)
+@Composable
+private fun PairingResultsMutualPairsPreview() {
+    val alice = Node(id = "1", name = "Alice")
+    val bob = Node(id = "2", name = "Bob")
+    val charlie = Node(id = "3", name = "Charlie")
+    val dana = Node(id = "4", name = "Dana")
+
+    PerranTheme(darkTheme = false) {
+        PairingResultsContent(
+            uiState = PairingResultsUiState(
+                mode = PairingMode.MUTUAL,
+                viewMode = ResultsViewMode.ROW,
+                availableViewModes = listOf(ResultsViewMode.ROW),
+                result = PairingResult(
+                    mode = PairingMode.MUTUAL,
+                    assignments = listOf(
+                        MutualPairing(first = alice, second = bob),
+                        MutualPairing(first = charlie, second = dana),
+                    ),
+                ),
+            ),
+            onAction = {},
+        )
+    }
+}
+
+@Preview(name = "Pairing Results - Mutual Groups", showBackground = true)
+@Composable
+private fun PairingResultsMutualGroupsPreview() {
+    val nodes = listOf("Alice", "Bob", "Charlie", "Dana", "Evan", "Fiona")
+        .mapIndexed { i, name -> Node(id = "${i + 1}", name = name) }
+
+    PerranTheme(darkTheme = false) {
+        PairingResultsContent(
+            uiState = PairingResultsUiState(
+                mode = PairingMode.MUTUAL,
+                viewMode = ResultsViewMode.ROW,
+                availableViewModes = listOf(ResultsViewMode.ROW),
+                result = PairingResult(
+                    mode = PairingMode.MUTUAL,
+                    assignments = listOf(
+                        GroupPairing(groupNumber = 1, members = nodes.subList(0, 3)),
+                        GroupPairing(groupNumber = 2, members = nodes.subList(3, 6)),
+                    ),
                 ),
             ),
             onAction = {},

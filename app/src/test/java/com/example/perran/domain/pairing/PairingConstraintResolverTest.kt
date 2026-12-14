@@ -1,5 +1,6 @@
 package com.example.perran.domain.pairing
 
+import com.example.perran.domain.model.GroupPairing
 import com.example.perran.domain.model.MutualPairing
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.NodePairing
@@ -68,5 +69,31 @@ class PairingConstraintResolverTest {
         assertEquals(setOf("2"), effective["1"])
         assertEquals(setOf("1", "3"), effective["2"])
         assertEquals(setOf("2"), effective["3"])
+    }
+
+    @Test
+    fun resolveEffectiveExclusions_withPriorGroupPairing_excludesFormerGroupmates() {
+        val alice = Node(id = "1", name = "Alice")
+        val bob = Node(id = "2", name = "Bob")
+        val charlie = Node(id = "3", name = "Charlie")
+        val dana = Node(id = "4", name = "Dana")
+
+        val priorGroup = PairingResult(
+            mode = PairingMode.MUTUAL,
+            assignments = listOf(GroupPairing(groupNumber = 1, members = listOf(alice, bob, charlie))),
+        )
+
+        val effective = resolver.resolveEffectiveExclusions(
+            PairingRequest(
+                nodes = listOf(alice, bob, charlie, dana),
+                mode = PairingMode.MUTUAL,
+                priorResults = listOf(priorGroup),
+            )
+        )
+
+        assertEquals(setOf("2", "3"), effective["1"])
+        assertEquals(setOf("1", "3"), effective["2"])
+        assertEquals(setOf("1", "2"), effective["3"])
+        assertEquals(emptySet<String>(), effective["4"])
     }
 }

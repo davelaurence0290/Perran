@@ -33,6 +33,7 @@ class PairingResultsViewModel(
     val navigationEvents = _navigationEvents.receiveAsFlow()
 
     private var cachedNodes: List<Node> = emptyList()
+    private var cachedConfig: PairingConfig = PairingConfig.Target
     private var cachedPriorResults: List<PairingResult> = emptyList()
     private var isInitialized = false
 
@@ -42,12 +43,14 @@ class PairingResultsViewModel(
     fun initialize(
         mode: PairingMode,
         nodes: List<Node>,
+        config: PairingConfig = PairingConfig.defaultFor(mode),
         priorResults: List<PairingResult> = emptyList(),
     ) {
         if (isInitialized) return
         isInitialized = true
 
         cachedNodes = nodes
+        cachedConfig = config
         cachedPriorResults = priorResults
         val availableViewModes = pairingEngine.supportedViewModesFor(mode)
         val defaultViewMode = pairingEngine.defaultViewModeFor(mode)
@@ -70,7 +73,7 @@ class PairingResultsViewModel(
         val request = PairingRequest(
             nodes = cachedNodes,
             mode = currentMode,
-            config = PairingConfig.defaultFor(currentMode),
+            config = cachedConfig,
             priorResults = cachedPriorResults,
         )
 

@@ -29,13 +29,13 @@ enum class PairingMode(
     ),
 
     /**
-     * Mutual mode: Two-way reciprocal matching (reserved for future release).
+     * Mutual mode: Reciprocal matching into equal-sized groups (2 by default).
      */
     MUTUAL(
         id = "mutual",
         titleRes = R.string.mode_mutual_title,
         descriptionRes = R.string.mode_mutual_description,
-        isAvailable = false,
+        isAvailable = true,
         minNodesRequired = 2,
         supportedViewModes = listOf(ResultsViewMode.ROW),
     );

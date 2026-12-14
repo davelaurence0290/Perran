@@ -114,4 +114,46 @@ class PairingResultsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun initialize_inMutualModeSizeTwo_computesMutualPairings() {
+        val nodes = listOf(
+            Node(id = "1", name = "Alice"),
+            Node(id = "2", name = "Bob"),
+            Node(id = "3", name = "Charlie"),
+            Node(id = "4", name = "Dana"),
+        )
+
+        viewModel.initialize(
+            mode = PairingMode.MUTUAL,
+            nodes = nodes,
+            config = com.example.perran.domain.pairing.PairingConfig.Mutual(groupSize = 2),
+        )
+
+        val state = viewModel.uiState.value
+        assertEquals(PairingMode.MUTUAL, state.mode)
+        assertEquals(listOf(ResultsViewMode.ROW), state.availableViewModes)
+        assertEquals(2, state.result?.mutualPairings?.size)
+        assertTrue(state.result?.groupPairings.orEmpty().isEmpty())
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun initializeAndRegenerate_inMutualModeSizeThree_preservesGroupSizeConfig() {
+        val nodes = (1..6).map { Node(id = "$it", name = "Node $it") }
+
+        viewModel.initialize(
+            mode = PairingMode.MUTUAL,
+            nodes = nodes,
+            config = com.example.perran.domain.pairing.PairingConfig.Mutual(groupSize = 3),
+        )
+
+        assertEquals(2, viewModel.uiState.value.result?.groupPairings?.size)
+        assertTrue(viewModel.uiState.value.result?.groupPairings.orEmpty().all { it.members.size == 3 })
+
+        viewModel.onAction(PairingResultsUserAction.Regenerate)
+
+        assertEquals(2, viewModel.uiState.value.result?.groupPairings?.size)
+        assertTrue(viewModel.uiState.value.result?.groupPairings.orEmpty().all { it.members.size == 3 })
+    }
 }

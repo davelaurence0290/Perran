@@ -11,7 +11,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,13 +55,15 @@ class ModeSelectionViewModelTest {
     }
 
     @Test
-    fun selectMode_whenModeIsUnavailable_doesNotChangeSelection() = runTest {
-        assertFalse(PairingMode.MUTUAL.isAvailable)
+    fun selectMode_whenMutualModeSelected_updatesAndPersistsSelectedMode() = runTest {
+        assertTrue(PairingMode.MUTUAL.isAvailable)
 
         viewModel.onAction(ModeSelectionUserAction.SelectMode(PairingMode.MUTUAL))
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(PairingMode.TARGET, viewModel.uiState.value.selectedMode)
+        assertEquals(PairingMode.MUTUAL, viewModel.uiState.value.selectedMode)
+        assertTrue(viewModel.uiState.value.isContinueEnabled)
+        assertEquals(PairingMode.MUTUAL, fakeSettingsRepository.getLastSelectedMode())
     }
 
     @Test

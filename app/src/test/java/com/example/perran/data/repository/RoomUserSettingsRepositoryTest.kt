@@ -48,14 +48,14 @@ class RoomUserSettingsRepositoryTest {
     }
 
     @Test
-    fun setLastSelectedMode_whenUnavailableModeProvided_fallsBackToDefaultMode() = runTest(testDispatcher) {
+    fun setLastSelectedMode_persistsMutualModeWhenAvailable() = runTest(testDispatcher) {
         repository.setLastSelectedMode(PairingMode.MUTUAL)
 
-        assertEquals(PairingMode.DEFAULT_MODE, repository.getLastSelectedMode())
+        assertEquals(PairingMode.MUTUAL, repository.getLastSelectedMode())
     }
 
     @Test
-    fun getLastSelectedMode_whenStoredValueInvalidOrUnavailable_fallsBackToDefault() = runTest(testDispatcher) {
+    fun getLastSelectedMode_whenStoredValueInvalid_fallsBackToDefault_andRestoresMutual() = runTest(testDispatcher) {
         fakeDao.setSetting(
             UserSettingsEntity(
                 key = RoomUserSettingsRepository.KEY_LAST_SELECTED_MODE,
@@ -70,6 +70,6 @@ class RoomUserSettingsRepositoryTest {
                 value = PairingMode.MUTUAL.id,
             )
         )
-        assertEquals(PairingMode.DEFAULT_MODE, repository.getLastSelectedMode())
+        assertEquals(PairingMode.MUTUAL, repository.getLastSelectedMode())
     }
 }

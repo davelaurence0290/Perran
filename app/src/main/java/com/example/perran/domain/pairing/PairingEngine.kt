@@ -69,9 +69,10 @@ class PairingEngine(
          */
         fun default(
             targetStrategy: TargetPairingStrategy = TargetPairingStrategy(),
+            mutualStrategy: MutualPairingStrategy = MutualPairingStrategy(),
         ): PairingEngine {
             return PairingEngine(
-                strategies = setOf(targetStrategy),
+                strategies = setOf(targetStrategy, mutualStrategy),
             )
         }
     }

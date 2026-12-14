@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 enum class UnsolvableReason {
     INSUFFICIENT_NODES,
     ODD_NODE_COUNT_FOR_MUTUAL,
+    NODE_COUNT_NOT_MULTIPLE_OF_GROUP_SIZE,
     INVALID_GROUP_SIZE,
     CONSTRAINTS_TOO_RESTRICTIVE,
     UNSUPPORTED_MODE,

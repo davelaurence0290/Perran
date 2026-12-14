@@ -34,11 +34,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -77,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.perran.R
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.ui.components.PerranTopBanner
 import com.example.perran.ui.theme.PerranTheme
 
@@ -205,6 +208,21 @@ fun PairingSetupContent(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Group Size stepper card when Mutual Pairing mode is selected
+            if (uiState.mode == PairingMode.MUTUAL) {
+                item(key = "group_size_selector") {
+                    MutualGroupSizeCard(
+                        groupSize = uiState.groupSize,
+                        onDecrease = {
+                            onAction(PairingSetupUserAction.UpdateGroupSize(uiState.groupSize - 1))
+                        },
+                        onIncrease = {
+                            onAction(PairingSetupUserAction.UpdateGroupSize(uiState.groupSize + 1))
+                        },
+                    )
+                }
+            }
+
             // Section Header with + Icon and Clear All Button
             item(key = "section_header") {
                 Row(
@@ -270,34 +288,26 @@ fun PairingSetupContent(
                 }
             }
 
-            // Minimum nodes notification if fewer than mode minimum
+            // Pool size validation notice when minimum or multiple-of-group-size is not met
             if (uiState.nodes.size < uiState.minNodesRequired) {
                 item(key = "min_nodes_notice") {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.setup_min_nodes_notice),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
+                    SetupNoticeBanner(
+                        message = pluralStringResource(
+                            id = R.plurals.setup_min_nodes_notice,
+                            count = uiState.minNodesRequired,
+                            uiState.minNodesRequired,
+                        ),
+                    )
+                }
+            } else if (!uiState.isPoolMultipleOfGroupSize) {
+                item(key = "multiple_nodes_notice") {
+                    SetupNoticeBanner(
+                        message = stringResource(
+                            id = R.string.setup_multiple_nodes_notice,
+                            uiState.nodes.size,
+                            uiState.groupSize,
+                        ),
+                    )
                 }
             }
 
@@ -661,6 +671,141 @@ private fun PairingSetupScreenPopulatedPreviewDark() {
                 mode = PairingMode.TARGET,
                 nodes = sampleNodes,
                 isGoEnabled = true,
+            ),
+            onAction = {},
+        )
+    }
+}
+
+@Composable
+private fun MutualGroupSizeCard(
+    groupSize: Int,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.setup_group_size_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.setup_group_size_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = onDecrease,
+                    enabled = groupSize > PairingConfig.Mutual.MIN_GROUP_SIZE,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = stringResource(R.string.setup_group_size_decrease_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = groupSize.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onIncrease,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.setup_group_size_increase_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupNoticeBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
+@Preview(name = "Pairing Setup - Mutual Mode", showBackground = true)
+@Composable
+private fun PairingSetupScreenMutualPreview() {
+    val sampleNodes = listOf(
+        Node(id = "1", name = "Alice"),
+        Node(id = "2", name = "Bob"),
+        Node(id = "3", name = "Charlie"),
+    )
+
+    PerranTheme(darkTheme = false) {
+        PairingSetupContent(
+            uiState = PairingSetupUiState(
+                mode = PairingMode.MUTUAL,
+                groupSize = 2,
+                nodes = sampleNodes,
+                isGoEnabled = false,
             ),
             onAction = {},
         )

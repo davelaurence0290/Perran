@@ -14,7 +14,7 @@
     <string name="mode_target_description">Each node is assigned a unique target, and their target has another randomly selected target. Exclusions are strictly enforced.</string>
     <string name="mode_mutual_title">Mutual Pairing</string>
     <string name="mode_mutual_badge">Coming Soon</string>
-    <string name="mode_mutual_description">Nodes are paired in reciprocal two-way partnerships (A matches with B, and B matches with A).</string>
+    <string name="mode_mutual_description">Nodes are mutually paired into equal groups (2 by default) for tournaments, partners, or teams. Exclusions are enforced both ways.</string>
     <string name="mode_continue_button">Continue to Setup</string>
 
     <!-- Pairing Setup UI -->
@@ -24,7 +24,15 @@
     <string name="setup_add_node_desc">Add new node</string>
     <string name="setup_empty_title">No Nodes in Pool</string>
     <string name="setup_empty_subtitle">Tap the + button in the section header above or type below to add nodes.</string>
-    <string name="setup_min_nodes_notice">At least 2 nodes are required to generate pairings.</string>
+    <string name="setup_group_size_title">Group Size</string>
+    <string name="setup_group_size_subtitle">Nodes per mutual group (default 2)</string>
+    <string name="setup_group_size_decrease_desc">Decrease group size</string>
+    <string name="setup_group_size_increase_desc">Increase group size</string>
+    <plurals name="setup_min_nodes_notice">
+        <item quantity="one">At least %1$d node is required to generate pairings.</item>
+        <item quantity="other">At least %1$d nodes are required to generate pairings.</item>
+    </plurals>
+    <string name="setup_multiple_nodes_notice">Pool size (%1$d) must be a multiple of group size (%2$d) to generate pairings.</string>
     <string name="setup_no_exclusions">No exclusions</string>
     <plurals name="setup_exclusions_count">
         <item quantity="one">%1$d exclusion: %2$s</item>
@@ -71,11 +79,20 @@
     <!-- Results UI -->
     <string name="results_title">Results</string>
     <string name="results_subtitle">Target Mode Pairings</string>
+    <string name="results_subtitle_mutual">Mutual Mode Pairings</string>
     <string name="results_tab_row_view">Row View</string>
     <string name="results_tab_node_view">Node View (Coming Soon)</string>
     <plurals name="results_summary_count">
         <item quantity="one">%1$d pairing generated</item>
         <item quantity="other">%1$d pairings generated</item>
+    </plurals>
+    <plurals name="results_summary_groups_count">
+        <item quantity="one">%1$d group generated</item>
+        <item quantity="other">%1$d groups generated</item>
+    </plurals>
+    <plurals name="results_group_member_count">
+        <item quantity="one">%1$d node</item>
+        <item quantity="other">%1$d nodes</item>
     </plurals>
     <string name="results_regenerate_button">Regenerate</string>
     <string name="results_done_button">Done</string>

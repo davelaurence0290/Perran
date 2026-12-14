@@ -47,7 +47,16 @@ class PairingConstraintResolver {
                     }
 
                     is GroupPairing -> {
-                        // Prior group pairings can be handled here when Group Mode is added
+                        val activeMemberIds = assignment.members
+                            .map { it.id }
+                            .filter { it in poolIds }
+                        for (memberId in activeMemberIds) {
+                            for (peerId in activeMemberIds) {
+                                if (memberId != peerId) {
+                                    effectiveMap[memberId]?.add(peerId)
+                                }
+                            }
+                        }
                     }
                 }
             }

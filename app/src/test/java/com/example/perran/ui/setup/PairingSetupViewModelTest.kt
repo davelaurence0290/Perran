@@ -273,4 +273,50 @@ class PairingSetupViewModelTest {
             viewModel.uiState.value.solvability,
         )
     }
+
+    @Test
+    fun mutualMode_enablesGoOnlyWhenPoolCountIsNonEmptyMultipleOfGroupSize() = runTest {
+        viewModel.setPairingMode(PairingMode.MUTUAL)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // 0 nodes -> disabled
+        assertFalse(viewModel.uiState.value.isGoEnabled)
+        assertEquals(2, viewModel.uiState.value.groupSize)
+
+        // 2 nodes (multiple of 2) -> enabled
+        fakeNodeRepository.seedNodes(
+            listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob"))
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isGoEnabled)
+
+        // 3 nodes (not multiple of 2) -> disabled
+        fakeNodeRepository.seedNodes(
+            listOf(
+                Node(id = "1", name = "Alice"),
+                Node(id = "2", name = "Bob"),
+                Node(id = "3", name = "Charlie"),
+            )
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isGoEnabled)
+        assertFalse(viewModel.uiState.value.isPoolMultipleOfGroupSize)
+
+        // Change group size to 3 -> 3 nodes is now a multiple of 3 -> enabled
+        viewModel.onAction(PairingSetupUserAction.UpdateGroupSize(3))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.groupSize)
+        assertEquals(
+            com.example.perran.domain.pairing.PairingConfig.Mutual(groupSize = 3),
+            viewModel.uiState.value.pairingConfig,
+        )
+        assertTrue(viewModel.uiState.value.isGoEnabled)
+        assertTrue(viewModel.uiState.value.isPoolMultipleOfGroupSize)
+
+        // Decreasing below minimum clamps to 2
+        viewModel.onAction(PairingSetupUserAction.UpdateGroupSize(1))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, viewModel.uiState.value.groupSize)
+        assertFalse(viewModel.uiState.value.isGoEnabled)
+    }
 }

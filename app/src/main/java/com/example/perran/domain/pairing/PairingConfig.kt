@@ -11,14 +11,23 @@ import com.example.perran.domain.model.PairingMode
 @Immutable
 sealed interface PairingConfig {
     data object Target : PairingConfig
-    data object Mutual : PairingConfig
+
+    data class Mutual(
+        val groupSize: Int = DEFAULT_GROUP_SIZE,
+    ) : PairingConfig {
+        companion object {
+            const val MIN_GROUP_SIZE = 2
+            const val DEFAULT_GROUP_SIZE = 2
+        }
+    }
+
     data class Group(val groupSize: Int) : PairingConfig
 
     companion object {
         fun defaultFor(mode: PairingMode): PairingConfig {
             return when (mode) {
                 PairingMode.TARGET -> Target
-                PairingMode.MUTUAL -> Mutual
+                PairingMode.MUTUAL -> Mutual()
             }
         }
     }
