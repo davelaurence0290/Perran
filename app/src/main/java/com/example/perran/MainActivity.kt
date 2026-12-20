@@ -59,7 +59,7 @@ fun PerranAppNavigation(
     )
     val pairingSetupViewModel: PairingSetupViewModel = viewModel(
         factory = PairingSetupViewModel.factory(
-            nodeRepository = appContainer.nodeRepository,
+            nodeGroupRepository = appContainer.nodeGroupRepository,
             userSettingsRepository = appContainer.userSettingsRepository,
             pairingEngine = appContainer.pairingEngine,
         ),

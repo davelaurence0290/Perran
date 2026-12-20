@@ -4,35 +4,43 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.perran.domain.model.Node
+import com.example.perran.domain.model.NodeGroup
 import com.example.perran.domain.model.PairingMode
 import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.domain.pairing.PairingEngine
 import com.example.perran.domain.pairing.PairingRequest
-import com.example.perran.domain.repository.NodeRepository
+import com.example.perran.domain.repository.NodeGroupRepository
 import com.example.perran.domain.repository.UserSettingsRepository
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * ViewModel responsible for managing nodes selected for pairing,
- * syncing changes with [NodeRepository] and [UserSettingsRepository],
+ * managing saved [NodeGroup] pools via [NodeGroupRepository],
+ * syncing preferences with [UserSettingsRepository],
  * and evaluating pairing readiness via [PairingEngine].
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PairingSetupViewModel(
-    private val nodeRepository: NodeRepository,
+    private val nodeGroupRepository: NodeGroupRepository,
     private val userSettingsRepository: UserSettingsRepository,
     private val pairingEngine: PairingEngine = PairingEngine.default(),
 ) : ViewModel() {
 
     companion object {
         fun factory(
-            nodeRepository: NodeRepository,
+            nodeGroupRepository: NodeGroupRepository,
             userSettingsRepository: UserSettingsRepository,
             pairingEngine: PairingEngine = PairingEngine.default(),
         ): ViewModelProvider.Factory {
@@ -40,7 +48,7 @@ class PairingSetupViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return PairingSetupViewModel(
-                        nodeRepository = nodeRepository,
+                        nodeGroupRepository = nodeGroupRepository,
                         userSettingsRepository = userSettingsRepository,
                         pairingEngine = pairingEngine,
                     ) as T
@@ -55,20 +63,57 @@ class PairingSetupViewModel(
     private val _navigationEvents = Channel<PairingSetupNavigationEvent>(Channel.BUFFERED)
     val navigationEvents = _navigationEvents.receiveAsFlow()
 
+    private val activeGroupIdFlow = MutableStateFlow<String?>(null)
+    private val hasLoadedSavedGroup = MutableStateFlow(false)
+
     init {
-        observeNodes()
+        loadSavedGroupPreference()
+        observeGroupsAndActivePool()
     }
 
-    private fun observeNodes() {
+    private fun loadSavedGroupPreference() {
         viewModelScope.launch {
-            nodeRepository.nodes.collect { persistedNodes ->
-                _uiState.update { current ->
-                    buildUpdatedState(
-                        current = current,
-                        nodes = persistedNodes,
-                    )
+            val savedGroupId = userSettingsRepository.getLastSelectedGroupId()
+            val resolvedGroupId = if (
+                savedGroupId != null && nodeGroupRepository.getGroupById(savedGroupId) != null
+            ) {
+                savedGroupId
+            } else {
+                if (savedGroupId != null) {
+                    userSettingsRepository.setLastSelectedGroupId(null)
                 }
+                null
             }
+            activeGroupIdFlow.value = resolvedGroupId
+            hasLoadedSavedGroup.value = true
+        }
+    }
+
+    private fun observeGroupsAndActivePool() {
+        viewModelScope.launch {
+            combine(
+                hasLoadedSavedGroup,
+                activeGroupIdFlow,
+                nodeGroupRepository.groups,
+            ) { loaded, activeGroupId, groups ->
+                Triple(loaded, activeGroupId, groups)
+            }
+                .filter { (loaded, _, _) -> loaded }
+                .flatMapLatest { (_, activeGroupId, groups) ->
+                    nodeGroupRepository.observeNodesInGroup(activeGroupId).map { persistedNodes ->
+                        Triple(activeGroupId, groups, persistedNodes)
+                    }
+                }
+                .collect { (activeGroupId, groups, persistedNodes) ->
+                    _uiState.update { current ->
+                        buildUpdatedState(
+                            current = current,
+                            nodes = persistedNodes,
+                            savedGroups = groups,
+                            activeGroupId = activeGroupId,
+                        )
+                    }
+                }
         }
     }
 
@@ -77,6 +122,8 @@ class PairingSetupViewModel(
         nodes: List<Node> = current.nodes,
         mode: PairingMode = current.mode,
         groupSize: Int = current.groupSize,
+        savedGroups: List<NodeGroup> = current.savedGroups,
+        activeGroupId: String? = current.activeGroupId,
     ): PairingSetupUiState {
         val normalizedGroupSize = groupSize.coerceAtLeast(PairingConfig.Mutual.MIN_GROUP_SIZE)
         val config = when (mode) {
@@ -95,6 +142,8 @@ class PairingSetupViewModel(
         return current.copy(
             mode = mode,
             groupSize = normalizedGroupSize,
+            savedGroups = savedGroups,
+            activeGroupId = activeGroupId,
             nodes = nodes,
             isGoEnabled = isGoEnabled,
             solvability = pairingEngine.checkSolvability(request),
@@ -117,25 +166,31 @@ class PairingSetupViewModel(
     }
 
     /**
-     * Persists a new node or updates an existing node in the pairing pool.
+     * Persists a new node or updates an existing node in the active pool or group.
      */
     fun upsertNode(node: Node) {
+        val targetGroupId = activeGroupIdFlow.value
         viewModelScope.launch {
-            nodeRepository.upsertNode(node)
+            nodeGroupRepository.upsertNodeInGroup(
+                node = node,
+                groupId = targetGroupId,
+            )
         }
     }
 
     /**
-     * Persists [node] and synchronizes mutual exclusions across affected peer nodes.
+     * Persists [node] in the active pool or group and synchronizes mutual exclusions across peer nodes.
      */
     fun saveNode(
         node: Node,
         mutualExclusionIds: Set<String> = emptySet(),
         removedMutualExclusionIds: Set<String> = emptySet(),
     ) {
+        val targetGroupId = activeGroupIdFlow.value
         viewModelScope.launch {
-            nodeRepository.saveNodeWithMutualSync(
+            nodeGroupRepository.saveNodeWithMutualSyncInGroup(
                 node = node,
+                groupId = targetGroupId,
                 mutualExclusionIds = mutualExclusionIds,
                 removedMutualExclusionIds = removedMutualExclusionIds,
             )
@@ -143,20 +198,79 @@ class PairingSetupViewModel(
     }
 
     /**
-     * Removes a node from the pairing pool and cleans up references from other nodes' exclusion lists.
+     * Removes a node from the active pool or group and cleans up peer exclusion references.
      */
     fun removeNode(nodeId: String) {
+        val targetGroupId = activeGroupIdFlow.value
         viewModelScope.launch {
-            nodeRepository.removeNode(nodeId)
+            nodeGroupRepository.removeNodeFromGroup(
+                nodeId = nodeId,
+                groupId = targetGroupId,
+            )
         }
     }
 
     /**
-     * Clears all nodes from the pairing pool.
+     * Clears all nodes from the active pool or group without deleting the group itself.
      */
     fun clearAllNodes() {
+        val targetGroupId = activeGroupIdFlow.value
         viewModelScope.launch {
-            nodeRepository.clearAllNodes()
+            nodeGroupRepository.clearNodesInGroup(targetGroupId)
+        }
+    }
+
+    private fun selectGroup(groupId: String?) {
+        activeGroupIdFlow.value = groupId
+        viewModelScope.launch {
+            userSettingsRepository.setLastSelectedGroupId(groupId)
+        }
+    }
+
+    private fun savePoolAsNewGroup(name: String) {
+        val trimmedName = name.trim()
+        if (trimmedName.isBlank()) return
+
+        val currentGroupId = activeGroupIdFlow.value
+        val currentNodes = _uiState.value.nodes
+        viewModelScope.launch {
+            val createdGroup = if (currentGroupId == null) {
+                nodeGroupRepository.saveUnsavedPoolAsGroup(trimmedName)
+            } else {
+                nodeGroupRepository.cloneNodesIntoNewGroup(trimmedName, currentNodes)
+            }
+            activeGroupIdFlow.value = createdGroup.id
+            userSettingsRepository.setLastSelectedGroupId(createdGroup.id)
+        }
+    }
+
+    private fun createNewEmptyGroup(name: String) {
+        val trimmedName = name.trim()
+        if (trimmedName.isBlank()) return
+
+        viewModelScope.launch {
+            val createdGroup = nodeGroupRepository.createEmptyGroup(trimmedName)
+            activeGroupIdFlow.value = createdGroup.id
+            userSettingsRepository.setLastSelectedGroupId(createdGroup.id)
+        }
+    }
+
+    private fun renameActiveGroup(newName: String) {
+        val targetGroupId = activeGroupIdFlow.value ?: return
+        val trimmedName = newName.trim()
+        if (trimmedName.isBlank()) return
+
+        viewModelScope.launch {
+            nodeGroupRepository.renameGroup(groupId = targetGroupId, newName = trimmedName)
+        }
+    }
+
+    private fun deleteActiveGroup() {
+        val targetGroupId = activeGroupIdFlow.value ?: return
+        activeGroupIdFlow.value = null
+        viewModelScope.launch {
+            userSettingsRepository.setLastSelectedGroupId(null)
+            nodeGroupRepository.deleteGroup(targetGroupId)
         }
     }
 
@@ -193,6 +307,26 @@ class PairingSetupViewModel(
                         groupSize = action.groupSize,
                     )
                 }
+            }
+
+            is PairingSetupUserAction.SelectGroup -> {
+                selectGroup(action.groupId)
+            }
+
+            is PairingSetupUserAction.SavePoolAsNewGroup -> {
+                savePoolAsNewGroup(action.name)
+            }
+
+            is PairingSetupUserAction.CreateNewEmptyGroup -> {
+                createNewEmptyGroup(action.name)
+            }
+
+            is PairingSetupUserAction.RenameActiveGroup -> {
+                renameActiveGroup(action.newName)
+            }
+
+            is PairingSetupUserAction.DeleteActiveGroup -> {
+                deleteActiveGroup()
             }
 
             is PairingSetupUserAction.ClickAddNode -> {

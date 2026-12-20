@@ -2,8 +2,9 @@ package com.example.perran.ui.setup
 
 import app.cash.turbine.test
 import com.example.perran.domain.model.Node
+import com.example.perran.domain.model.NodeGroup
 import com.example.perran.domain.model.PairingMode
-import com.example.perran.testing.FakeNodeRepository
+import com.example.perran.testing.FakeNodeGroupRepository
 import com.example.perran.testing.FakeUserSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -22,17 +24,17 @@ import org.junit.Test
 class PairingSetupViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
-    private lateinit var fakeNodeRepository: FakeNodeRepository
+    private lateinit var fakeNodeGroupRepository: FakeNodeGroupRepository
     private lateinit var fakeSettingsRepository: FakeUserSettingsRepository
     private lateinit var viewModel: PairingSetupViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        fakeNodeRepository = FakeNodeRepository()
+        fakeNodeGroupRepository = FakeNodeGroupRepository()
         fakeSettingsRepository = FakeUserSettingsRepository()
         viewModel = PairingSetupViewModel(
-            nodeRepository = fakeNodeRepository,
+            nodeGroupRepository = fakeNodeGroupRepository,
             userSettingsRepository = fakeSettingsRepository,
         )
     }
@@ -97,7 +99,7 @@ class PairingSetupViewModelTest {
         val node2 = Node(id = "2", name = "Bob", exclusionIds = setOf("1"))
         val node3 = Node(id = "3", name = "Charlie", exclusionIds = setOf("2"))
 
-        fakeNodeRepository.seedNodes(listOf(node1, node2, node3))
+        fakeNodeGroupRepository.seedNodes(listOf(node1, node2, node3))
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(3, viewModel.uiState.value.nodes.size)
 
@@ -112,7 +114,7 @@ class PairingSetupViewModelTest {
 
     @Test
     fun clearAllNodes_removesAllNodesAndDisablesGo() = runTest {
-        fakeNodeRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        fakeNodeGroupRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isGoEnabled)
 
@@ -163,7 +165,7 @@ class PairingSetupViewModelTest {
     @Test
     fun clickGo_whenGoIsEnabled_emitsNavigateToResultsEvent() = runTest {
         viewModel.setPairingMode(PairingMode.TARGET)
-        fakeNodeRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        fakeNodeGroupRepository.seedNodes(listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.navigationEvents.test {
@@ -202,6 +204,7 @@ class PairingSetupViewModelTest {
 
     @Test
     fun submitQuickAddNode_whenValid_persistsTrimmedNodeAndClearsInput() = runTest {
+        testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("  Alice  "))
         viewModel.onAction(PairingSetupUserAction.SubmitQuickAddNode)
         testDispatcher.scheduler.advanceUntilIdle()
@@ -226,7 +229,7 @@ class PairingSetupViewModelTest {
     @Test
     fun saveNode_synchronizesMutualExclusionsAcrossPeers() = runTest {
         val bob = Node(id = "2", name = "Bob")
-        fakeNodeRepository.seedNodes(listOf(bob))
+        fakeNodeGroupRepository.seedNodes(listOf(bob))
         testDispatcher.scheduler.advanceUntilIdle()
 
         val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
@@ -259,7 +262,7 @@ class PairingSetupViewModelTest {
         val alice = Node(id = "1", name = "Alice", exclusionIds = setOf("2"))
         val bob = Node(id = "2", name = "Bob")
 
-        fakeNodeRepository.seedNodes(listOf(alice, bob))
+        fakeNodeGroupRepository.seedNodes(listOf(alice, bob))
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.solvability is com.example.perran.domain.pairing.SolvabilityResult.Unsolvable)
@@ -284,14 +287,14 @@ class PairingSetupViewModelTest {
         assertEquals(2, viewModel.uiState.value.groupSize)
 
         // 2 nodes (multiple of 2) -> enabled
-        fakeNodeRepository.seedNodes(
+        fakeNodeGroupRepository.seedNodes(
             listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob"))
         )
         testDispatcher.scheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.isGoEnabled)
 
         // 3 nodes (not multiple of 2) -> disabled
-        fakeNodeRepository.seedNodes(
+        fakeNodeGroupRepository.seedNodes(
             listOf(
                 Node(id = "1", name = "Alice"),
                 Node(id = "2", name = "Bob"),
@@ -318,5 +321,82 @@ class PairingSetupViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(2, viewModel.uiState.value.groupSize)
         assertFalse(viewModel.uiState.value.isGoEnabled)
+    }
+
+    @Test
+    fun init_restoresLastSelectedGroupFromUserSettings() = runTest {
+        val group = NodeGroup(id = "g1", name = "Friday League")
+        val localRepo = FakeNodeGroupRepository().apply {
+            seedGroup(group, listOf(Node(id = "1", name = "Alice"), Node(id = "2", name = "Bob")))
+        }
+        val localSettings = FakeUserSettingsRepository(initialGroupId = "g1")
+
+        val restoredVm = PairingSetupViewModel(
+            nodeGroupRepository = localRepo,
+            userSettingsRepository = localSettings,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("g1", restoredVm.uiState.value.activeGroupId)
+        assertEquals("Friday League", restoredVm.uiState.value.activeGroup?.name)
+        assertEquals(listOf("Alice", "Bob"), restoredVm.uiState.value.nodes.map { it.name })
+    }
+
+    @Test
+    fun init_whenLastSelectedGroupWasDeleted_fallsBackToUnsavedPool() = runTest {
+        val localSettings = FakeUserSettingsRepository(initialGroupId = "missing-group")
+        val restoredVm = PairingSetupViewModel(
+            nodeGroupRepository = FakeNodeGroupRepository(),
+            userSettingsRepository = localSettings,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNull(restoredVm.uiState.value.activeGroupId)
+        assertNull(localSettings.getLastSelectedGroupId())
+    }
+
+    @Test
+    fun savePoolAsGroup_rename_editNodesInstantly_swap_andDelete_persistProperly() = runTest {
+        fakeNodeGroupRepository.seedNodes(listOf(Node(id = "1", name = "Alice")))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Save current unsaved pool as a named group
+        viewModel.onAction(PairingSetupUserAction.SavePoolAsNewGroup("Family"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val familyGroupId = viewModel.uiState.value.activeGroupId!!
+        assertEquals("Family", viewModel.uiState.value.activeGroup?.name)
+        assertEquals(familyGroupId, fakeSettingsRepository.getLastSelectedGroupId())
+        assertEquals(listOf("Alice"), viewModel.uiState.value.nodes.map { it.name })
+
+        // Quick-adding a node saves directly into the active group
+        viewModel.onAction(PairingSetupUserAction.UpdateQuickAddName("Bob"))
+        viewModel.onAction(PairingSetupUserAction.SubmitQuickAddNode)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("Alice", "Bob"), viewModel.uiState.value.nodes.map { it.name })
+
+        // Rename active group
+        viewModel.onAction(PairingSetupUserAction.RenameActiveGroup("Holiday Family"))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Holiday Family", viewModel.uiState.value.activeGroup?.name)
+
+        // Create a second empty group and swap back to the first group
+        viewModel.onAction(PairingSetupUserAction.CreateNewEmptyGroup("Office"))
+        testDispatcher.scheduler.advanceUntilIdle()
+        val officeGroupId = viewModel.uiState.value.activeGroupId!!
+        assertTrue(viewModel.uiState.value.nodes.isEmpty())
+        assertEquals(officeGroupId, fakeSettingsRepository.getLastSelectedGroupId())
+
+        viewModel.onAction(PairingSetupUserAction.SelectGroup(familyGroupId))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf("Alice", "Bob"), viewModel.uiState.value.nodes.map { it.name })
+        assertEquals(familyGroupId, fakeSettingsRepository.getLastSelectedGroupId())
+
+        // Delete active group falls back to unsaved pool
+        viewModel.onAction(PairingSetupUserAction.DeleteActiveGroup)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.activeGroupId)
+        assertNull(fakeSettingsRepository.getLastSelectedGroupId())
+        assertEquals(listOf("Office"), viewModel.uiState.value.savedGroups.map { it.name })
     }
 }

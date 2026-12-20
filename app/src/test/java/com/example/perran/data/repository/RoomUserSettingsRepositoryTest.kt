@@ -72,4 +72,20 @@ class RoomUserSettingsRepositoryTest {
         )
         assertEquals(PairingMode.MUTUAL, repository.getLastSelectedMode())
     }
+
+    @Test
+    fun setLastSelectedGroupId_persistsAndClearsAcrossObserveAndGet() = runTest(testDispatcher) {
+        repository.observeSettings().test {
+            assertEquals(null, awaitItem().lastSelectedGroupId)
+
+            repository.setLastSelectedGroupId("group-42")
+            assertEquals("group-42", awaitItem().lastSelectedGroupId)
+            assertEquals("group-42", repository.getLastSelectedGroupId())
+
+            repository.setLastSelectedGroupId(null)
+            assertEquals(null, awaitItem().lastSelectedGroupId)
+            assertEquals(null, repository.getLastSelectedGroupId())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

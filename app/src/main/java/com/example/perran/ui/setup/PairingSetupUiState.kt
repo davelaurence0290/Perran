@@ -2,6 +2,7 @@ package com.example.perran.ui.setup
 
 import androidx.compose.runtime.Immutable
 import com.example.perran.domain.model.Node
+import com.example.perran.domain.model.NodeGroup
 import com.example.perran.domain.model.PairingMode
 import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.domain.pairing.SolvabilityResult
@@ -13,11 +14,19 @@ import com.example.perran.domain.pairing.SolvabilityResult
 data class PairingSetupUiState(
     val mode: PairingMode = PairingMode.DEFAULT_MODE,
     val groupSize: Int = PairingConfig.Mutual.DEFAULT_GROUP_SIZE,
+    val savedGroups: List<NodeGroup> = emptyList(),
+    val activeGroupId: String? = null,
     val nodes: List<Node> = emptyList(),
     val quickAddName: String = "",
     val isGoEnabled: Boolean = false,
     val solvability: SolvabilityResult = SolvabilityResult.Solvable,
 ) {
+    /**
+     * Currently active [NodeGroup], or null when editing the unsaved pool.
+     */
+    val activeGroup: NodeGroup?
+        get() = activeGroupId?.let { id -> savedGroups.firstOrNull { it.id == id } }
+
     /**
      * Minimum number of nodes required by the active [mode] and [groupSize].
      */
@@ -61,6 +70,11 @@ data class PairingSetupUiState(
 sealed interface PairingSetupUserAction {
     data object ClickBack : PairingSetupUserAction
     data class UpdateGroupSize(val groupSize: Int) : PairingSetupUserAction
+    data class SelectGroup(val groupId: String?) : PairingSetupUserAction
+    data class SavePoolAsNewGroup(val name: String) : PairingSetupUserAction
+    data class CreateNewEmptyGroup(val name: String) : PairingSetupUserAction
+    data class RenameActiveGroup(val newName: String) : PairingSetupUserAction
+    data object DeleteActiveGroup : PairingSetupUserAction
     data object ClickAddNode : PairingSetupUserAction
     data class UpdateQuickAddName(val name: String) : PairingSetupUserAction
     data object SubmitQuickAddNode : PairingSetupUserAction

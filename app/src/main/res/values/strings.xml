@@ -44,6 +44,26 @@
     <string name="setup_quick_add_placeholder">Quick add name…</string>
     <string name="setup_quick_add_submit_desc">Add node to pool</string>
     <string name="setup_go_button">Go</string>
+    <string name="setup_group_label">Node Group</string>
+    <string name="setup_group_unsaved_pool">Current Pool (Unsaved)</string>
+    <string name="setup_group_save_button">Save</string>
+    <string name="setup_group_save_desc">Save current pool as a group</string>
+    <string name="setup_group_rename_desc">Rename group</string>
+    <string name="setup_group_delete_desc">Delete group</string>
+    <string name="setup_group_menu_save_as_new">Save as New Group…</string>
+    <string name="setup_group_menu_new_empty">New Empty Group…</string>
+    <string name="setup_group_dialog_save_title">Save Node Group</string>
+    <string name="setup_group_dialog_new_title">New Node Group</string>
+    <string name="setup_group_dialog_rename_title">Rename Node Group</string>
+    <string name="setup_group_dialog_name_label">Group Name</string>
+    <string name="setup_group_dialog_name_placeholder">e.g. Family Gift Exchange</string>
+    <string name="setup_group_dialog_confirm_save">Save</string>
+    <string name="setup_group_dialog_confirm_create">Create</string>
+    <string name="setup_group_dialog_confirm_rename">Rename</string>
+    <string name="setup_group_dialog_delete_title">Delete \"%1$s\"?</string>
+    <string name="setup_group_dialog_delete_message">This removes the saved group and any nodes that are not part of another group.</string>
+    <string name="setup_group_dialog_confirm_delete">Delete</string>
+    <string name="setup_group_dialog_cancel">Cancel</string>
 
     <!-- New / Edit Node UI -->
     <string name="node_edit_title_new">New</string>

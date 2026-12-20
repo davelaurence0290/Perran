@@ -28,19 +28,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -78,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.perran.R
 import com.example.perran.domain.model.Node
+import com.example.perran.domain.model.NodeGroup
 import com.example.perran.domain.model.PairingMode
 import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.ui.components.PerranTopBanner
@@ -132,6 +143,7 @@ fun PairingSetupContent(
     val listState = rememberLazyListState()
     val quickAddFocusRequester = remember { FocusRequester() }
     var isQuickAddFocused by remember { mutableStateOf(false) }
+    var activeGroupDialog by remember { mutableStateOf<GroupDialogType?>(null) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -208,6 +220,33 @@ fun PairingSetupContent(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Saved Node Group selector card across all pairing modes
+            item(key = "node_group_selector") {
+                NodeGroupSelectorCard(
+                    savedGroups = uiState.savedGroups,
+                    activeGroup = uiState.activeGroup,
+                    onSelectGroup = { groupId ->
+                        onAction(PairingSetupUserAction.SelectGroup(groupId))
+                    },
+                    onSaveAsNewGroupClick = {
+                        activeGroupDialog = GroupDialogType.SavePoolAsNew
+                    },
+                    onNewEmptyGroupClick = {
+                        activeGroupDialog = GroupDialogType.CreateEmpty
+                    },
+                    onRenameGroupClick = {
+                        uiState.activeGroup?.let { group ->
+                            activeGroupDialog = GroupDialogType.Rename(currentName = group.name)
+                        }
+                    },
+                    onDeleteGroupClick = {
+                        uiState.activeGroup?.let { group ->
+                            activeGroupDialog = GroupDialogType.DeleteConfirm(groupName = group.name)
+                        }
+                    },
+                )
+            }
+
             // Group Size stepper card when Mutual Pairing mode is selected
             if (uiState.mode == PairingMode.MUTUAL) {
                 item(key = "group_size_selector") {
@@ -396,6 +435,83 @@ fun PairingSetupContent(
                 )
             }
         }
+    }
+
+    when (val dialog = activeGroupDialog) {
+        is GroupDialogType.SavePoolAsNew -> {
+            GroupNameInputDialog(
+                title = stringResource(R.string.setup_group_dialog_save_title),
+                confirmLabel = stringResource(R.string.setup_group_dialog_confirm_save),
+                initialName = "",
+                onDismiss = { activeGroupDialog = null },
+                onConfirm = { name ->
+                    onAction(PairingSetupUserAction.SavePoolAsNewGroup(name))
+                    activeGroupDialog = null
+                },
+            )
+        }
+
+        is GroupDialogType.CreateEmpty -> {
+            GroupNameInputDialog(
+                title = stringResource(R.string.setup_group_dialog_new_title),
+                confirmLabel = stringResource(R.string.setup_group_dialog_confirm_create),
+                initialName = "",
+                onDismiss = { activeGroupDialog = null },
+                onConfirm = { name ->
+                    onAction(PairingSetupUserAction.CreateNewEmptyGroup(name))
+                    activeGroupDialog = null
+                },
+            )
+        }
+
+        is GroupDialogType.Rename -> {
+            GroupNameInputDialog(
+                title = stringResource(R.string.setup_group_dialog_rename_title),
+                confirmLabel = stringResource(R.string.setup_group_dialog_confirm_rename),
+                initialName = dialog.currentName,
+                onDismiss = { activeGroupDialog = null },
+                onConfirm = { newName ->
+                    onAction(PairingSetupUserAction.RenameActiveGroup(newName))
+                    activeGroupDialog = null
+                },
+            )
+        }
+
+        is GroupDialogType.DeleteConfirm -> {
+            AlertDialog(
+                onDismissRequest = { activeGroupDialog = null },
+                title = {
+                    Text(
+                        text = stringResource(R.string.setup_group_dialog_delete_title, dialog.groupName),
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(text = stringResource(R.string.setup_group_dialog_delete_message))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            onAction(PairingSetupUserAction.DeleteActiveGroup)
+                            activeGroupDialog = null
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.setup_group_dialog_confirm_delete),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { activeGroupDialog = null }) {
+                        Text(text = stringResource(R.string.setup_group_dialog_cancel))
+                    }
+                },
+            )
+        }
+
+        null -> Unit
     }
 }
 
@@ -804,10 +920,281 @@ private fun PairingSetupScreenMutualPreview() {
             uiState = PairingSetupUiState(
                 mode = PairingMode.MUTUAL,
                 groupSize = 2,
+                savedGroups = listOf(
+                    NodeGroup(id = "g1", name = "Friday League"),
+                    NodeGroup(id = "g2", name = "Family Exchange"),
+                ),
+                activeGroupId = "g1",
                 nodes = sampleNodes,
                 isGoEnabled = false,
             ),
             onAction = {},
         )
     }
+}
+
+private sealed interface GroupDialogType {
+    data object SavePoolAsNew : GroupDialogType
+    data object CreateEmpty : GroupDialogType
+    data class Rename(val currentName: String) : GroupDialogType
+    data class DeleteConfirm(val groupName: String) : GroupDialogType
+}
+
+/**
+ * Card providing a dropdown selector to load, save, rename, or delete named [NodeGroup] pools.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NodeGroupSelectorCard(
+    savedGroups: List<NodeGroup>,
+    activeGroup: NodeGroup?,
+    onSelectGroup: (String?) -> Unit,
+    onSaveAsNewGroupClick: () -> Unit,
+    onNewEmptyGroupClick: () -> Unit,
+    onRenameGroupClick: () -> Unit,
+    onDeleteGroupClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val activeLabel = activeGroup?.name ?: stringResource(R.string.setup_group_unsaved_pool)
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ExposedDropdownMenuBox(
+                expanded = expanded,
+                onExpandedChange = { expanded = !expanded },
+                modifier = Modifier.weight(1f),
+            ) {
+                OutlinedTextField(
+                    value = activeLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    singleLine = true,
+                    label = { Text(text = stringResource(R.string.setup_group_label)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.FolderOpen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
+                )
+
+                ExposedDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.setup_group_unsaved_pool),
+                                fontWeight = if (activeGroup == null) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        },
+                        trailingIcon = {
+                            if (activeGroup == null) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelectGroup(null)
+                        },
+                    )
+
+                    if (savedGroups.isNotEmpty()) {
+                        HorizontalDivider()
+                        savedGroups.forEach { group ->
+                            val isSelected = activeGroup?.id == group.id
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = group.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    expanded = false
+                                    onSelectGroup(group.id)
+                                },
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.BookmarkAdd,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.setup_group_menu_save_as_new)) },
+                        onClick = {
+                            expanded = false
+                            onSaveAsNewGroupClick()
+                        },
+                    )
+
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CreateNewFolder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        text = { Text(text = stringResource(R.string.setup_group_menu_new_empty)) },
+                        onClick = {
+                            expanded = false
+                            onNewEmptyGroupClick()
+                        },
+                    )
+                }
+            }
+
+            if (activeGroup == null) {
+                FilledTonalIconButton(
+                    onClick = onSaveAsNewGroupClick,
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BookmarkAdd,
+                        contentDescription = stringResource(R.string.setup_group_save_desc),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            } else {
+                FilledTonalIconButton(
+                    onClick = onRenameGroupClick,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.setup_group_rename_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onDeleteGroupClick,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = stringResource(R.string.setup_group_delete_desc),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupNameInputDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember(initialName) { mutableStateOf(initialName) }
+    val trimmed = text.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(text = stringResource(R.string.setup_group_dialog_name_label)) },
+                placeholder = { Text(text = stringResource(R.string.setup_group_dialog_name_placeholder)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (trimmed.isNotBlank()) {
+                            onConfirm(trimmed)
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(trimmed) },
+                enabled = trimmed.isNotBlank(),
+            ) {
+                Text(
+                    text = confirmLabel,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.setup_group_dialog_cancel))
+            }
+        },
+    )
 }

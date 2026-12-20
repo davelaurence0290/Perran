@@ -5,28 +5,72 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.perran.data.local.dao.NodeDao
+import com.example.perran.data.local.dao.NodeGroupDao
 import com.example.perran.data.local.dao.UserSettingsDao
 import com.example.perran.data.local.entity.Converters
 import com.example.perran.data.local.entity.NodeEntity
+import com.example.perran.data.local.entity.NodeGroupEntity
+import com.example.perran.data.local.entity.NodeGroupMemberEntity
 import com.example.perran.data.local.entity.UserSettingsEntity
 
 /**
  * Main Room Database for Perran local storage.
  */
 @Database(
-    entities = [NodeEntity::class, UserSettingsEntity::class],
-    version = 1,
-    exportSchema = false
+    entities = [
+        NodeEntity::class,
+        UserSettingsEntity::class,
+        NodeGroupEntity::class,
+        NodeGroupMemberEntity::class,
+    ],
+    version = 2,
+    exportSchema = false,
 )
 @TypeConverters(Converters::class)
 abstract class PerranDatabase : RoomDatabase() {
 
     abstract fun nodeDao(): NodeDao
+    abstract fun nodeGroupDao(): NodeGroupDao
     abstract fun userSettingsDao(): UserSettingsDao
 
     companion object {
         private const val DATABASE_NAME = "perran_database"
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `node_groups` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `createdAtEpoch` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `node_group_members` (
+                        `groupId` TEXT NOT NULL,
+                        `nodeId` TEXT NOT NULL,
+                        `addedAtEpoch` INTEGER NOT NULL,
+                        PRIMARY KEY(`groupId`, `nodeId`),
+                        FOREIGN KEY(`groupId`) REFERENCES `node_groups`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`nodeId`) REFERENCES `nodes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_node_group_members_groupId` ON `node_group_members` (`groupId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_node_group_members_nodeId` ON `node_group_members` (`nodeId`)"
+                )
+            }
+        }
 
         @Volatile
         private var instance: PerranDatabase? = null
@@ -36,8 +80,11 @@ abstract class PerranDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     PerranDatabase::class.java,
-                    DATABASE_NAME
-                ).build().also { instance = it }
+                    DATABASE_NAME,
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

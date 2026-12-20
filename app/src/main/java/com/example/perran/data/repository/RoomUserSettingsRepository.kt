@@ -23,14 +23,17 @@ class RoomUserSettingsRepository(
 
     companion object {
         const val KEY_LAST_SELECTED_MODE = "last_selected_mode"
+        const val KEY_LAST_SELECTED_GROUP_ID = "last_selected_group_id"
     }
 
     override fun observeSettings(): Flow<UserSettings> = userSettingsDao.observeAllSettings()
         .map { entries ->
             val settingsMap = entries.associate { it.key to it.value }
             val mode = PairingMode.fromId(settingsMap[KEY_LAST_SELECTED_MODE])
+            val groupId = settingsMap[KEY_LAST_SELECTED_GROUP_ID]?.takeIf { it.isNotBlank() }
             UserSettings(
-                lastSelectedMode = if (mode.isAvailable) mode else PairingMode.DEFAULT_MODE
+                lastSelectedMode = if (mode.isAvailable) mode else PairingMode.DEFAULT_MODE,
+                lastSelectedGroupId = groupId,
             )
         }
         .flowOn(ioDispatcher)
@@ -50,6 +53,26 @@ class RoomUserSettingsRepository(
                     value = modeToStore.id,
                 )
             )
+        }
+    }
+
+    override suspend fun getLastSelectedGroupId(): String? = withContext(ioDispatcher) {
+        userSettingsDao.getSetting(KEY_LAST_SELECTED_GROUP_ID)?.takeIf { it.isNotBlank() }
+    }
+
+    override suspend fun setLastSelectedGroupId(groupId: String?) {
+        withContext(ioDispatcher) {
+            val normalizedId = groupId?.trim()?.takeIf { it.isNotBlank() }
+            if (normalizedId == null) {
+                userSettingsDao.deleteSetting(KEY_LAST_SELECTED_GROUP_ID)
+            } else {
+                userSettingsDao.setSetting(
+                    UserSettingsEntity(
+                        key = KEY_LAST_SELECTED_GROUP_ID,
+                        value = normalizedId,
+                    )
+                )
+            }
         }
     }
 }

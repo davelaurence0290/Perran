@@ -23,4 +23,16 @@ interface UserSettingsRepository {
      * Persists the user's selected [PairingMode].
      */
     suspend fun setLastSelectedMode(mode: PairingMode)
+
+    /**
+     * Retrieves the ID of the last selected [com.example.perran.domain.model.NodeGroup],
+     * or null when the unsaved pool was last active.
+     */
+    suspend fun getLastSelectedGroupId(): String?
+
+    /**
+     * Persists the ID of the active [com.example.perran.domain.model.NodeGroup],
+     * or null when switching to the unsaved pool.
+     */
+    suspend fun setLastSelectedGroupId(groupId: String?)
 }

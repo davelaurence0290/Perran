@@ -21,4 +21,7 @@ interface UserSettingsDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setSetting(setting: UserSettingsEntity)
+
+    @Query("DELETE FROM user_settings WHERE `key` = :key")
+    suspend fun deleteSetting(key: String)
 }
