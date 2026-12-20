@@ -8,9 +8,14 @@ import java.util.UUID
  */
 sealed interface PerranScreen {
     /**
-     * Mode selection screen where user chooses Target Mode (or future modes).
+     * Mode selection screen where user chooses pairing mode or opens saved results.
      */
     data object ModeSelection : PerranScreen
+
+    /**
+     * Screen listing previously saved pairing result sets for viewing, renaming, or deleting.
+     */
+    data object SavedResults : PerranScreen
 
     /**
      * Setup screen where user configures nodes and exclusions for the selected pairing mode.
@@ -27,10 +32,13 @@ sealed interface PerranScreen {
     ) : PerranScreen
 
     /**
-     * Screen displaying the pairing results.
-     * [pairingRunId] isolates ViewModel state per generated run.
+     * Screen displaying pairing results.
+     * When [savedResultId] is non-null, displays a persisted result in read-only mode
+     * without regeneration controls.
+     * [pairingRunId] isolates ViewModel state per navigation visit.
      */
     data class PairingResults(
         val pairingRunId: String = UUID.randomUUID().toString(),
+        val savedResultId: String? = null,
     ) : PerranScreen
 }

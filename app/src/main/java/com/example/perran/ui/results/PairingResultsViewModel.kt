@@ -10,6 +10,7 @@ import com.example.perran.domain.pairing.PairingConfig
 import com.example.perran.domain.pairing.PairingEngine
 import com.example.perran.domain.pairing.PairingRequest
 import com.example.perran.domain.pairing.UnsolvablePairingException
+import com.example.perran.domain.repository.SavedResultRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,10 +21,11 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel managing pairing generation via [PairingEngine], view mode selection,
- * and re-running pairings across any registered [PairingMode].
+ * saving generated results, and displaying read-only saved results.
  */
 class PairingResultsViewModel(
     private val pairingEngine: PairingEngine = PairingEngine.default(),
+    private val savedResultRepository: SavedResultRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PairingResultsUiState())
@@ -60,15 +62,57 @@ class PairingResultsViewModel(
                 mode = mode,
                 availableViewModes = availableViewModes,
                 viewMode = defaultViewMode,
+                isSavedResultView = false,
+                savedResultName = null,
             )
         }
         computePairings()
     }
 
     /**
+     * Initializes the results screen in read-only mode from a persisted [savedResultId].
+     */
+    fun initializeSavedResult(savedResultId: String) {
+        if (isInitialized) return
+        isInitialized = true
+
+        viewModelScope.launch {
+            val savedResult = savedResultRepository?.getSavedResultById(savedResultId)
+            if (savedResult == null) {
+                _uiState.update { current ->
+                    current.copy(
+                        isSavedResultView = true,
+                        result = null,
+                        errorMessage = "Saved result could not be found.",
+                    )
+                }
+                return@launch
+            }
+
+            val availableViewModes = pairingEngine.supportedViewModesFor(savedResult.mode)
+            val defaultViewMode = pairingEngine.defaultViewModeFor(savedResult.mode)
+
+            _uiState.update { current ->
+                current.copy(
+                    mode = savedResult.mode,
+                    availableViewModes = availableViewModes,
+                    viewMode = defaultViewMode,
+                    result = savedResult,
+                    solvabilityError = null,
+                    errorMessage = null,
+                    isSavedResultView = true,
+                    savedResultName = savedResult.label,
+                )
+            }
+        }
+    }
+
+    /**
      * Re-runs pairing generation over the cached nodes pool and constraints.
      */
     fun computePairings() {
+        if (_uiState.value.isSavedResultView) return
+
         val currentMode = _uiState.value.mode
         val request = PairingRequest(
             nodes = cachedNodes,
@@ -86,6 +130,7 @@ class PairingResultsViewModel(
                         solvabilityError = null,
                         errorMessage = null,
                         isRegenerating = false,
+                        savedResultName = null,
                     )
                 }
             },
@@ -97,6 +142,7 @@ class PairingResultsViewModel(
                         solvabilityError = unsolvable,
                         errorMessage = unsolvable?.message ?: error.localizedMessage ?: "Could not generate pairings.",
                         isRegenerating = false,
+                        savedResultName = null,
                     )
                 }
             },
@@ -120,6 +166,46 @@ class PairingResultsViewModel(
                 computePairings()
             }
 
+            is PairingResultsUserAction.OpenSaveDialog -> {
+                if (_uiState.value.canSaveResult) {
+                    _uiState.update { current ->
+                        current.copy(isSaveDialogVisible = true)
+                    }
+                }
+            }
+
+            is PairingResultsUserAction.DismissSaveDialog -> {
+                _uiState.update { current ->
+                    current.copy(isSaveDialogVisible = false)
+                }
+            }
+
+            is PairingResultsUserAction.SaveResult -> {
+                val trimmedName = action.name.trim()
+                val currentResult = _uiState.value.result ?: return
+                if (trimmedName.isEmpty() || _uiState.value.isSavedResultView) return
+
+                val groupSize = when (val config = cachedConfig) {
+                    is PairingConfig.Mutual -> config.groupSize
+                    is PairingConfig.Group -> config.groupSize
+                    is PairingConfig.Target -> 1
+                }
+
+                viewModelScope.launch {
+                    val savedSummary = savedResultRepository?.saveResult(
+                        name = trimmedName,
+                        result = currentResult,
+                        groupSize = groupSize,
+                    )
+                    _uiState.update { current ->
+                        current.copy(
+                            savedResultName = savedSummary?.name ?: trimmedName,
+                            isSaveDialogVisible = false,
+                        )
+                    }
+                }
+            }
+
             is PairingResultsUserAction.Done -> {
                 viewModelScope.launch {
                     _navigationEvents.send(PairingResultsNavigationEvent.NavigateToDone)
@@ -135,11 +221,17 @@ class PairingResultsViewModel(
     }
 
     companion object {
-        fun factory(pairingEngine: PairingEngine): ViewModelProvider.Factory {
+        fun factory(
+            pairingEngine: PairingEngine,
+            savedResultRepository: SavedResultRepository,
+        ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return PairingResultsViewModel(pairingEngine) as T
+                    return PairingResultsViewModel(
+                        pairingEngine = pairingEngine,
+                        savedResultRepository = savedResultRepository,
+                    ) as T
                 }
             }
         }

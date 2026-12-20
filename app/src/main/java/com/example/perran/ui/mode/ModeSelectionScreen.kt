@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,10 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -37,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -56,6 +62,7 @@ import com.example.perran.ui.theme.PerranTheme
 fun ModeSelectionScreen(
     viewModel: ModeSelectionViewModel,
     onNavigateToSetup: (PairingMode) -> Unit,
+    onNavigateToSavedResults: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -65,6 +72,9 @@ fun ModeSelectionScreen(
             when (event) {
                 is ModeSelectionNavigationEvent.NavigateToSetup -> {
                     onNavigateToSetup(event.mode)
+                }
+                is ModeSelectionNavigationEvent.NavigateToSavedResults -> {
+                    onNavigateToSavedResults()
                 }
             }
         }
@@ -168,6 +178,108 @@ fun ModeSelectionContent(
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = stringResource(R.string.mode_prior_results_section_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            PriorResultsNavigationCard(
+                savedResultsCount = uiState.savedResultsCount,
+                onClick = { onAction(ModeSelectionUserAction.OpenSavedResults) }
+            )
+        }
+    }
+}
+
+/**
+ * Navigation card on the home screen that opens the Saved Results screen.
+ */
+@Composable
+fun PriorResultsNavigationCard(
+    savedResultsCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val subtitleText = if (savedResultsCount > 0) {
+        pluralStringResource(
+            id = R.plurals.mode_prior_results_count,
+            count = savedResultsCount,
+            savedResultsCount,
+        )
+    } else {
+        stringResource(R.string.mode_prior_results_empty_subtitle)
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                Column {
+                    Text(
+                        text = stringResource(R.string.mode_prior_results_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -368,7 +480,8 @@ private fun ModeSelectionScreenPreviewLight() {
             uiState = ModeSelectionUiState(
                 availableModes = PairingMode.entries,
                 selectedMode = PairingMode.TARGET,
-                isContinueEnabled = true
+                isContinueEnabled = true,
+                savedResultsCount = 3,
             ),
             onAction = {}
         )
@@ -383,7 +496,8 @@ private fun ModeSelectionScreenPreviewDark() {
             uiState = ModeSelectionUiState(
                 availableModes = PairingMode.entries,
                 selectedMode = PairingMode.TARGET,
-                isContinueEnabled = true
+                isContinueEnabled = true,
+                savedResultsCount = 0,
             ),
             onAction = {}
         )

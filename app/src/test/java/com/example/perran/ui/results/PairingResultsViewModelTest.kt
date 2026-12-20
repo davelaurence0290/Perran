@@ -2,17 +2,25 @@ package com.example.perran.ui.results
 
 import app.cash.turbine.test
 import com.example.perran.domain.model.Node
+import com.example.perran.domain.model.NodePairing
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.model.PairingResult
 import com.example.perran.domain.model.ResultsViewMode
+import com.example.perran.domain.model.SavedResultSummary
+import com.example.perran.domain.pairing.PairingConfig
+import com.example.perran.domain.pairing.PairingEngine
 import com.example.perran.domain.pairing.UnsolvableReason
+import com.example.perran.testing.FakeSavedResultRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,12 +31,17 @@ import org.junit.Test
 class PairingResultsViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private lateinit var fakeSavedResultRepository: FakeSavedResultRepository
     private lateinit var viewModel: PairingResultsViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = PairingResultsViewModel()
+        fakeSavedResultRepository = FakeSavedResultRepository()
+        viewModel = PairingResultsViewModel(
+            pairingEngine = PairingEngine.default(),
+            savedResultRepository = fakeSavedResultRepository,
+        )
     }
 
     @After
@@ -52,6 +65,8 @@ class PairingResultsViewModelTest {
         assertEquals(listOf(ResultsViewMode.ROW, ResultsViewMode.NODE), state.availableViewModes)
         assertEquals(3, state.pairings.size)
         assertEquals(3, state.assignments.size)
+        assertFalse(state.isSavedResultView)
+        assertTrue(state.canSaveResult)
         assertNull(state.solvabilityError)
         assertNull(state.errorMessage)
     }
@@ -65,6 +80,7 @@ class PairingResultsViewModelTest {
 
         val state = viewModel.uiState.value
         assertTrue(state.pairings.isEmpty())
+        assertFalse(state.canSaveResult)
         assertNotNull(state.solvabilityError)
         assertEquals(UnsolvableReason.CONSTRAINTS_TOO_RESTRICTIVE, state.solvabilityError?.reason)
         assertNotNull(state.errorMessage)
@@ -77,18 +93,64 @@ class PairingResultsViewModelTest {
     }
 
     @Test
-    fun regenerate_recomputesPairings() {
+    fun regenerate_recomputesPairingsAndClearsSavedName() = runTest {
         val nodes = listOf(
             Node(id = "1", name = "Alice"),
             Node(id = "2", name = "Bob"),
             Node(id = "3", name = "Charlie"),
         )
         viewModel.initialize(mode = PairingMode.TARGET, nodes = nodes)
-        assertEquals(3, viewModel.uiState.value.pairings.size)
+
+        viewModel.onAction(PairingResultsUserAction.OpenSaveDialog)
+        assertTrue(viewModel.uiState.value.isSaveDialogVisible)
+
+        viewModel.onAction(PairingResultsUserAction.SaveResult("Run 1"))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Run 1", viewModel.uiState.value.savedResultName)
+        assertFalse(viewModel.uiState.value.isSaveDialogVisible)
+        assertEquals(1, fakeSavedResultRepository.savedResults.first().size)
 
         viewModel.onAction(PairingResultsUserAction.Regenerate)
 
         assertEquals(3, viewModel.uiState.value.pairings.size)
+        assertNull(viewModel.uiState.value.savedResultName)
+    }
+
+    @Test
+    fun initializeSavedResult_loadsReadOnlyViewWithoutRegenerate() = runTest {
+        val alice = Node(id = "1", name = "Alice")
+        val bob = Node(id = "2", name = "Bob")
+        val savedAssignments = listOf(
+            NodePairing(source = alice, target = bob),
+            NodePairing(source = bob, target = alice),
+        )
+        fakeSavedResultRepository.seedSavedResult(
+            summary = SavedResultSummary(
+                id = "saved-1",
+                name = "Saved Holiday",
+                mode = PairingMode.TARGET,
+                assignmentCount = 2,
+            ),
+            result = PairingResult(
+                id = "saved-1",
+                mode = PairingMode.TARGET,
+                assignments = savedAssignments,
+            ),
+        )
+
+        viewModel.initializeSavedResult("saved-1")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isSavedResultView)
+        assertFalse(state.canSaveResult)
+        assertEquals("Saved Holiday", state.savedResultName)
+        assertEquals(savedAssignments, state.assignments)
+
+        // Regenerate should be a no-op in read-only saved view
+        viewModel.onAction(PairingResultsUserAction.Regenerate)
+        assertEquals(savedAssignments, viewModel.uiState.value.assignments)
+        assertEquals("Saved Holiday", viewModel.uiState.value.savedResultName)
     }
 
     @Test
@@ -127,7 +189,7 @@ class PairingResultsViewModelTest {
         viewModel.initialize(
             mode = PairingMode.MUTUAL,
             nodes = nodes,
-            config = com.example.perran.domain.pairing.PairingConfig.Mutual(groupSize = 2),
+            config = PairingConfig.Mutual(groupSize = 2),
         )
 
         val state = viewModel.uiState.value
@@ -145,7 +207,7 @@ class PairingResultsViewModelTest {
         viewModel.initialize(
             mode = PairingMode.MUTUAL,
             nodes = nodes,
-            config = com.example.perran.domain.pairing.PairingConfig.Mutual(groupSize = 3),
+            config = PairingConfig.Mutual(groupSize = 3),
         )
 
         assertEquals(2, viewModel.uiState.value.result?.groupPairings?.size)

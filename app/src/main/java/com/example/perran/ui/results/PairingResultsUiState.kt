@@ -20,6 +20,9 @@ data class PairingResultsUiState(
     val solvabilityError: SolvabilityResult.Unsolvable? = null,
     val errorMessage: String? = null,
     val isRegenerating: Boolean = false,
+    val isSavedResultView: Boolean = false,
+    val savedResultName: String? = null,
+    val isSaveDialogVisible: Boolean = false,
 ) {
     /**
      * All generated assignments regardless of pairing mode.
@@ -32,6 +35,12 @@ data class PairingResultsUiState(
      */
     val pairings: List<NodePairing>
         get() = result?.directedPairings.orEmpty()
+
+    /**
+     * Whether the current live run can be saved.
+     */
+    val canSaveResult: Boolean
+        get() = !isSavedResultView && errorMessage == null && assignments.isNotEmpty()
 }
 
 /**
@@ -40,6 +49,9 @@ data class PairingResultsUiState(
 sealed interface PairingResultsUserAction {
     data class SelectViewMode(val viewMode: ResultsViewMode) : PairingResultsUserAction
     data object Regenerate : PairingResultsUserAction
+    data object OpenSaveDialog : PairingResultsUserAction
+    data object DismissSaveDialog : PairingResultsUserAction
+    data class SaveResult(val name: String) : PairingResultsUserAction
     data object Done : PairingResultsUserAction
     data object Back : PairingResultsUserAction
 }

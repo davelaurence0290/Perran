@@ -143,4 +143,37 @@ class RoomNodeGroupRepositoryTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun removeNodeAndClearGroup_preserveNodesReferencedBySavedResult() = runTest(testDispatcher) {
+        val dbState = com.example.perran.testing.FakeDatabaseState()
+        val groupDao = FakeNodeGroupDao(dbState)
+        val savedResultDao = com.example.perran.testing.FakeSavedResultDao(dbState)
+        val groupRepo = RoomNodeGroupRepository(groupDao, testDispatcher)
+        val savedRepo = RoomSavedResultRepository(savedResultDao, testDispatcher)
+
+        val group = groupRepo.createEmptyGroup("Club")
+        val alice = Node(id = "1", name = "Alice")
+        val bob = Node(id = "2", name = "Bob")
+        groupRepo.upsertNodeInGroup(alice, group.id)
+        groupRepo.upsertNodeInGroup(bob, group.id)
+
+        val saved = savedRepo.saveResult(
+            name = "Club Match",
+            result = com.example.perran.domain.model.PairingResult(
+                mode = com.example.perran.domain.model.PairingMode.MUTUAL,
+                assignments = listOf(com.example.perran.domain.model.MutualPairing(alice, bob)),
+            ),
+            groupSize = 2,
+        )
+
+        groupRepo.removeNodeFromGroup("1", group.id)
+        groupRepo.clearNodesInGroup(group.id)
+
+        // Both nodes should still exist in archived form and remain readable in the saved result
+        assertEquals(true, groupDao.getNodeRecordById("1")?.isArchived)
+        assertEquals(true, groupDao.getNodeRecordById("2")?.isArchived)
+        assertTrue(groupDao.getUngroupedNodesDirectly().isEmpty())
+        assertEquals(1, savedRepo.getSavedResultById(saved.id)?.assignments?.size)
+    }
 }

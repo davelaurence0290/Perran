@@ -17,13 +17,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,18 +40,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -68,6 +80,7 @@ import com.example.perran.ui.theme.PerranTheme
 
 /**
  * Stateful container for the Pairing Results screen.
+ * Supports both live generated runs and read-only viewing of a saved result via [savedResultId].
  */
 @Composable
 fun PairingResultsScreen(
@@ -75,11 +88,16 @@ fun PairingResultsScreen(
     nodes: List<Node>,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    savedResultId: String? = null,
     config: PairingConfig = PairingConfig.defaultFor(mode),
     viewModel: PairingResultsViewModel = viewModel(),
 ) {
-    LaunchedEffect(mode, nodes, config) {
-        viewModel.initialize(mode = mode, nodes = nodes, config = config)
+    LaunchedEffect(savedResultId, mode, nodes, config) {
+        if (savedResultId != null) {
+            viewModel.initializeSavedResult(savedResultId)
+        } else {
+            viewModel.initialize(mode = mode, nodes = nodes, config = config)
+        }
     }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -109,6 +127,12 @@ fun PairingResultsContent(
     onAction: (PairingResultsUserAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bannerTitle = if (uiState.isSavedResultView && !uiState.savedResultName.isNullOrBlank()) {
+        uiState.savedResultName
+    } else {
+        stringResource(R.string.results_title)
+    }
+
     val bannerSubtitle = when (uiState.mode) {
         PairingMode.TARGET -> stringResource(R.string.results_subtitle)
         PairingMode.MUTUAL -> stringResource(R.string.results_subtitle_mutual)
@@ -118,17 +142,45 @@ fun PairingResultsContent(
         modifier = modifier.fillMaxSize(),
         topBar = {
             PerranTopBanner(
-                title = stringResource(R.string.results_title),
+                title = bannerTitle,
                 subtitle = bannerSubtitle,
                 showBackButton = true,
                 onBackClick = { onAction(PairingResultsUserAction.Back) },
                 trailingContent = {
-                    IconButton(onClick = { onAction(PairingResultsUserAction.Regenerate) }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.results_regenerate_desc),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                        )
+                    if (!uiState.isSavedResultView) {
+                        if (uiState.canSaveResult) {
+                            TextButton(
+                                onClick = { onAction(PairingResultsUserAction.OpenSaveDialog) },
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.savedResultName != null) {
+                                        Icons.Default.BookmarkAdded
+                                    } else {
+                                        Icons.Default.BookmarkAdd
+                                    },
+                                    contentDescription = stringResource(R.string.results_save_desc),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.results_save_button),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { onAction(PairingResultsUserAction.Regenerate) }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.results_regenerate_desc),
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
                     }
                 },
             )
@@ -147,24 +199,26 @@ fun PairingResultsContent(
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = { onAction(PairingResultsUserAction.Regenerate) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.results_regenerate_button),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    if (!uiState.isSavedResultView) {
+                        OutlinedButton(
+                            onClick = { onAction(PairingResultsUserAction.Regenerate) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp),
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.results_regenerate_button),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
 
                     Button(
@@ -204,12 +258,14 @@ fun PairingResultsContent(
                 availableModes = uiState.availableViewModes,
                 selectedMode = uiState.viewMode,
                 onSelectMode = { onAction(PairingResultsUserAction.SelectViewMode(it)) },
+                savedName = if (!uiState.isSavedResultView) uiState.savedResultName else null,
             )
 
             // Results Content Area
             if (uiState.errorMessage != null) {
                 ResultsUnsolvableState(
                     message = uiState.errorMessage,
+                    showRegenerate = !uiState.isSavedResultView,
                     onRegenerate = { onAction(PairingResultsUserAction.Regenerate) },
                 )
             } else if (uiState.assignments.isEmpty()) {
@@ -222,6 +278,13 @@ fun PairingResultsContent(
             }
         }
     }
+
+    if (uiState.isSaveDialogVisible) {
+        SaveResultDialog(
+            onDismiss = { onAction(PairingResultsUserAction.DismissSaveDialog) },
+            onConfirm = { name -> onAction(PairingResultsUserAction.SaveResult(name)) },
+        )
+    }
 }
 
 @Composable
@@ -229,6 +292,7 @@ private fun ResultsViewModeSelectorBar(
     availableModes: List<ResultsViewMode>,
     selectedMode: ResultsViewMode,
     onSelectMode: (ResultsViewMode) -> Unit,
+    savedName: String?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -236,43 +300,136 @@ private fun ResultsViewModeSelectorBar(
         tonalElevation = 1.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            availableModes.forEach { modeOption ->
-                val isSelected = selectedMode == modeOption
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onSelectMode(modeOption) },
-                    enabled = modeOption.isAvailable,
-                    label = {
-                        Text(
-                            text = stringResource(modeOption.labelRes),
-                            style = if (modeOption.isAvailable) {
-                                MaterialTheme.typography.labelLarge
-                            } else {
-                                MaterialTheme.typography.labelMedium
-                            },
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                availableModes.forEach { modeOption ->
+                    val isSelected = selectedMode == modeOption
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectMode(modeOption) },
+                        enabled = modeOption.isAvailable,
+                        label = {
+                            Text(
+                                text = stringResource(modeOption.labelRes),
+                                style = if (modeOption.isAvailable) {
+                                    MaterialTheme.typography.labelLarge
+                                } else {
+                                    MaterialTheme.typography.labelMedium
+                                },
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                    )
+                }
+            }
+
+            if (!savedName.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BookmarkAdded,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
                         )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.results_saved_badge, savedName),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
+private fun SaveResultDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    val trimmed = text.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.results_save_dialog_title),
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(text = stringResource(R.string.results_save_dialog_name_label)) },
+                placeholder = {
+                    Text(text = stringResource(R.string.results_save_dialog_name_placeholder))
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Words,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (trimmed.isNotBlank()) {
+                            onConfirm(trimmed)
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(trimmed) },
+                enabled = trimmed.isNotBlank(),
+            ) {
+                Text(
+                    text = stringResource(R.string.results_save_dialog_confirm),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.results_save_dialog_cancel))
+            }
+        },
+    )
+}
+
+@Composable
 private fun ResultsUnsolvableState(
     message: String,
+    showRegenerate: Boolean,
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -316,15 +473,17 @@ private fun ResultsUnsolvableState(
             textAlign = TextAlign.Center,
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        if (showRegenerate) {
+            Spacer(modifier = Modifier.height(20.dp))
 
-        Button(
-            onClick = onRegenerate,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-            ),
-        ) {
-            Text(text = stringResource(R.string.results_regenerate_button))
+            Button(
+                onClick = onRegenerate,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ),
+            ) {
+                Text(text = stringResource(R.string.results_regenerate_button))
+            }
         }
     }
 }
@@ -784,9 +943,9 @@ private fun PairingResultsScreenPreviewLight() {
     }
 }
 
-@Preview(name = "Pairing Results - Dark Theme", showBackground = true)
+@Preview(name = "Pairing Results - Read-Only Saved View", showBackground = true)
 @Composable
-private fun PairingResultsScreenPreviewDark() {
+private fun PairingResultsSavedViewPreview() {
     val alice = Node(id = "1", name = "Alice")
     val bob = Node(id = "2", name = "Bob")
     val charlie = Node(id = "3", name = "Charlie")
@@ -797,14 +956,17 @@ private fun PairingResultsScreenPreviewDark() {
         NodePairing(source = charlie, target = alice),
     )
 
-    PerranTheme(darkTheme = true) {
+    PerranTheme(darkTheme = false) {
         PairingResultsContent(
             uiState = PairingResultsUiState(
                 mode = PairingMode.TARGET,
                 viewMode = ResultsViewMode.ROW,
+                isSavedResultView = true,
+                savedResultName = "Holiday Exchange 2026",
                 result = PairingResult(
                     mode = PairingMode.TARGET,
                     assignments = samplePairings,
+                    label = "Holiday Exchange 2026",
                 ),
             ),
             onAction = {},

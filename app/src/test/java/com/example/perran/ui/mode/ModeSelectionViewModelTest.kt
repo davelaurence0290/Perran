@@ -2,6 +2,9 @@ package com.example.perran.ui.mode
 
 import app.cash.turbine.test
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.model.PairingResult
+import com.example.perran.domain.model.SavedResultSummary
+import com.example.perran.testing.FakeSavedResultRepository
 import com.example.perran.testing.FakeUserSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,13 +23,18 @@ class ModeSelectionViewModelTest {
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var fakeSettingsRepository: FakeUserSettingsRepository
+    private lateinit var fakeSavedResultRepository: FakeSavedResultRepository
     private lateinit var viewModel: ModeSelectionViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         fakeSettingsRepository = FakeUserSettingsRepository()
-        viewModel = ModeSelectionViewModel(fakeSettingsRepository)
+        fakeSavedResultRepository = FakeSavedResultRepository()
+        viewModel = ModeSelectionViewModel(
+            userSettingsRepository = fakeSettingsRepository,
+            savedResultRepository = fakeSavedResultRepository,
+        )
     }
 
     @After
@@ -42,6 +50,23 @@ class ModeSelectionViewModelTest {
         assertEquals(PairingMode.TARGET, state.selectedMode)
         assertTrue(state.isContinueEnabled)
         assertTrue(state.availableModes.contains(PairingMode.TARGET))
+        assertEquals(0, state.savedResultsCount)
+    }
+
+    @Test
+    fun savedResultsCount_updatesReactively() = runTest {
+        fakeSavedResultRepository.seedSavedResult(
+            summary = SavedResultSummary(
+                id = "1",
+                name = "Run 1",
+                mode = PairingMode.TARGET,
+                assignmentCount = 2,
+            ),
+            result = PairingResult(id = "1", mode = PairingMode.TARGET),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.savedResultsCount)
     }
 
     @Test
@@ -76,6 +101,18 @@ class ModeSelectionViewModelTest {
             assertTrue(event is ModeSelectionNavigationEvent.NavigateToSetup)
             assertEquals(PairingMode.TARGET, (event as ModeSelectionNavigationEvent.NavigateToSetup).mode)
             assertEquals(PairingMode.TARGET, fakeSettingsRepository.getLastSelectedMode())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun openSavedResults_emitsNavigateToSavedResultsEvent() = runTest {
+        viewModel.navigationEvents.test {
+            viewModel.onAction(ModeSelectionUserAction.OpenSavedResults)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val event = awaitItem()
+            assertEquals(ModeSelectionNavigationEvent.NavigateToSavedResults, event)
             cancelAndIgnoreRemainingEvents()
         }
     }

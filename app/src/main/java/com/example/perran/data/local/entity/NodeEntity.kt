@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
  * @param name User-provided node name.
  * @param exclusionIds Set of node IDs that cannot be paired with this node.
  * @param createdAtEpoch Timestamp used for ordered queries.
+ * @param isArchived True when removed from active pools/groups but retained for saved results.
  */
 @Entity(tableName = "nodes")
 data class NodeEntity(
@@ -17,5 +18,6 @@ data class NodeEntity(
     val id: String,
     val name: String,
     val exclusionIds: Set<String> = emptySet(),
-    val createdAtEpoch: Long = System.currentTimeMillis()
+    val createdAtEpoch: Long = System.currentTimeMillis(),
+    val isArchived: Boolean = false,
 )

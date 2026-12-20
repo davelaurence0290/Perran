@@ -16,6 +16,13 @@
     <string name="mode_mutual_badge">Coming Soon</string>
     <string name="mode_mutual_description">Nodes are mutually paired into equal groups (2 by default) for tournaments, partners, or teams. Exclusions are enforced both ways.</string>
     <string name="mode_continue_button">Continue to Setup</string>
+    <string name="mode_prior_results_section_title">Prior Results</string>
+    <string name="mode_prior_results_title">Saved Results</string>
+    <string name="mode_prior_results_empty_subtitle">View, rename, or delete saved pairings</string>
+    <plurals name="mode_prior_results_count">
+        <item quantity="one">%1$d saved result</item>
+        <item quantity="other">%1$d saved results</item>
+    </plurals>
 
     <!-- Pairing Setup UI -->
     <string name="setup_subtitle">Configure nodes</string>
@@ -123,4 +130,35 @@
     <string name="results_mutual_content_desc">mutually paired with</string>
     <string name="results_group_title">Group %1$d</string>
     <string name="results_node_view_placeholder">Graphical node view is coming soon.</string>
+    <string name="results_save_button">Save</string>
+    <string name="results_save_desc">Save result set</string>
+    <string name="results_saved_badge">Saved as \"%1$s\"</string>
+    <string name="results_save_dialog_title">Save Result Set</string>
+    <string name="results_save_dialog_name_label">Result Name</string>
+    <string name="results_save_dialog_name_placeholder">e.g. Holiday Exchange 2026</string>
+    <string name="results_save_dialog_confirm">Save</string>
+    <string name="results_save_dialog_cancel">Cancel</string>
+    <string name="results_saved_not_found">Saved result could not be found.</string>
+
+    <!-- Saved Results UI -->
+    <string name="saved_results_title">Saved Results</string>
+    <string name="saved_results_subtitle">View or manage prior pairings</string>
+    <string name="saved_results_empty_title">No Saved Results</string>
+    <string name="saved_results_empty_subtitle">Generate pairings in any mode and tap Save to store them here for later reference.</string>
+    <string name="saved_results_mutual_group_size_format">%1$s · Groups of %2$d</string>
+    <plurals name="saved_results_pairings_count">
+        <item quantity="one">%1$d pairing</item>
+        <item quantity="other">%1$d pairings</item>
+    </plurals>
+    <plurals name="saved_results_groups_count">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
+    <string name="saved_results_rename_desc">Rename %1$s</string>
+    <string name="saved_results_delete_desc">Delete %1$s</string>
+    <string name="saved_results_dialog_rename_title">Rename Saved Result</string>
+    <string name="saved_results_dialog_confirm_rename">Rename</string>
+    <string name="saved_results_dialog_delete_title">Delete \"%1$s\"?</string>
+    <string name="saved_results_dialog_delete_message">This permanently removes this saved result set. Your saved node groups will not be affected.</string>
+    <string name="saved_results_dialog_confirm_delete">Delete</string>
 </resources>

@@ -22,6 +22,8 @@ import com.example.perran.ui.navigation.PerranScreen
 import com.example.perran.ui.node.NodeEditScreen
 import com.example.perran.ui.results.PairingResultsScreen
 import com.example.perran.ui.results.PairingResultsViewModel
+import com.example.perran.ui.saved.SavedResultsScreen
+import com.example.perran.ui.saved.SavedResultsViewModel
 import com.example.perran.ui.setup.PairingSetupScreen
 import com.example.perran.ui.setup.PairingSetupViewModel
 import com.example.perran.ui.theme.PerranTheme
@@ -55,7 +57,10 @@ fun PerranAppNavigation(
     modifier: Modifier = Modifier,
 ) {
     val modeSelectionViewModel: ModeSelectionViewModel = viewModel(
-        factory = ModeSelectionViewModel.factory(appContainer.userSettingsRepository),
+        factory = ModeSelectionViewModel.factory(
+            userSettingsRepository = appContainer.userSettingsRepository,
+            savedResultRepository = appContainer.savedResultRepository,
+        ),
     )
     val pairingSetupViewModel: PairingSetupViewModel = viewModel(
         factory = PairingSetupViewModel.factory(
@@ -81,6 +86,26 @@ fun PerranAppNavigation(
                     viewModel = modeSelectionViewModel,
                     onNavigateToSetup = { mode: PairingMode ->
                         backstack.add(PerranScreen.PairingSetup(mode))
+                    },
+                    onNavigateToSavedResults = {
+                        backstack.add(PerranScreen.SavedResults)
+                    },
+                )
+            }
+
+            is PerranScreen.SavedResults -> {
+                val savedResultsViewModel: SavedResultsViewModel = viewModel(
+                    factory = SavedResultsViewModel.factory(appContainer.savedResultRepository),
+                )
+                SavedResultsScreen(
+                    viewModel = savedResultsViewModel,
+                    onNavigateBack = {
+                        if (backstack.size > 1) {
+                            backstack.removeAt(backstack.lastIndex)
+                        }
+                    },
+                    onNavigateToSavedResult = { resultId ->
+                        backstack.add(PerranScreen.PairingResults(savedResultId = resultId))
                     },
                 )
             }
@@ -142,13 +167,17 @@ fun PerranAppNavigation(
 
             is PerranScreen.PairingResults -> {
                 val resultsViewModel: PairingResultsViewModel = viewModel(
-                    key = currentScreen.pairingRunId,
-                    factory = PairingResultsViewModel.factory(appContainer.pairingEngine),
+                    key = "${currentScreen.pairingRunId}_${currentScreen.savedResultId.orEmpty()}",
+                    factory = PairingResultsViewModel.factory(
+                        pairingEngine = appContainer.pairingEngine,
+                        savedResultRepository = appContainer.savedResultRepository,
+                    ),
                 )
 
                 PairingResultsScreen(
                     mode = setupUiState.mode,
                     nodes = setupUiState.nodes,
+                    savedResultId = currentScreen.savedResultId,
                     config = setupUiState.pairingConfig,
                     viewModel = resultsViewModel,
                     onNavigateBack = {

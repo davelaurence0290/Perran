@@ -14,10 +14,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface NodeDao {
 
-    @Query("SELECT * FROM nodes ORDER BY createdAtEpoch ASC")
+    @Query("SELECT * FROM nodes WHERE isArchived = 0 ORDER BY createdAtEpoch ASC")
     fun getAllNodes(): Flow<List<NodeEntity>>
 
-    @Query("SELECT * FROM nodes ORDER BY createdAtEpoch ASC")
+    @Query("SELECT * FROM nodes WHERE isArchived = 0 ORDER BY createdAtEpoch ASC")
     suspend fun getAllNodesDirectly(): List<NodeEntity>
 
     @Query("SELECT * FROM nodes WHERE id = :id LIMIT 1")

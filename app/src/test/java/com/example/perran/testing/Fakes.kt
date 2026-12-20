@@ -2,17 +2,23 @@ package com.example.perran.testing
 
 import com.example.perran.data.local.dao.NodeDao
 import com.example.perran.data.local.dao.NodeGroupDao
+import com.example.perran.data.local.dao.SavedResultDao
 import com.example.perran.data.local.dao.UserSettingsDao
 import com.example.perran.data.local.entity.NodeEntity
 import com.example.perran.data.local.entity.NodeGroupEntity
 import com.example.perran.data.local.entity.NodeGroupMemberEntity
+import com.example.perran.data.local.entity.SavedResultEntity
+import com.example.perran.data.local.entity.SavedResultParticipantEntity
 import com.example.perran.data.local.entity.UserSettingsEntity
 import com.example.perran.domain.model.Node
 import com.example.perran.domain.model.NodeGroup
 import com.example.perran.domain.model.PairingMode
+import com.example.perran.domain.model.PairingResult
+import com.example.perran.domain.model.SavedResultSummary
 import com.example.perran.domain.model.UserSettings
 import com.example.perran.domain.repository.NodeGroupRepository
 import com.example.perran.domain.repository.NodeRepository
+import com.example.perran.domain.repository.SavedResultRepository
 import com.example.perran.domain.repository.UserSettingsRepository
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -23,17 +29,29 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 /**
+ * Shared in-memory Room table state for testing cross-DAO interactions
+ * between [FakeNodeGroupDao] and [FakeSavedResultDao] (e.g., non-cascade node retention).
+ */
+class FakeDatabaseState {
+    val groupsStore = MutableStateFlow<List<NodeGroupEntity>>(emptyList())
+    val nodesStore = MutableStateFlow<List<NodeEntity>>(emptyList())
+    val membersStore = MutableStateFlow<List<NodeGroupMemberEntity>>(emptyList())
+    val savedResultsStore = MutableStateFlow<List<SavedResultEntity>>(emptyList())
+    val savedParticipantsStore = MutableStateFlow<List<SavedResultParticipantEntity>>(emptyList())
+}
+
+/**
  * In-memory fake implementation of [NodeDao] for deterministic repository unit tests.
  */
 class FakeNodeDao : NodeDao {
     private val store = MutableStateFlow<List<NodeEntity>>(emptyList())
 
     override fun getAllNodes(): Flow<List<NodeEntity>> {
-        return store.map { list -> list.sortedBy { it.createdAtEpoch } }
+        return store.map { list -> list.filterNot { it.isArchived }.sortedBy { it.createdAtEpoch } }
     }
 
     override suspend fun getAllNodesDirectly(): List<NodeEntity> {
-        return store.value.sortedBy { it.createdAtEpoch }
+        return store.value.filterNot { it.isArchived }.sortedBy { it.createdAtEpoch }
     }
 
     override suspend fun getNodeById(id: String): NodeEntity? {
@@ -69,21 +87,20 @@ class FakeNodeDao : NodeDao {
 /**
  * In-memory fake implementation of [NodeGroupDao] for deterministic repository unit tests.
  */
-class FakeNodeGroupDao : NodeGroupDao {
-    private val groupsStore = MutableStateFlow<List<NodeGroupEntity>>(emptyList())
-    private val nodesStore = MutableStateFlow<List<NodeEntity>>(emptyList())
-    private val membersStore = MutableStateFlow<List<NodeGroupMemberEntity>>(emptyList())
+class FakeNodeGroupDao(
+    private val state: FakeDatabaseState = FakeDatabaseState(),
+) : NodeGroupDao {
 
     override fun observeAllGroups(): Flow<List<NodeGroupEntity>> {
-        return groupsStore.map { list -> list.sortedBy { it.createdAtEpoch } }
+        return state.groupsStore.map { list -> list.sortedBy { it.createdAtEpoch } }
     }
 
     override suspend fun getGroupById(groupId: String): NodeGroupEntity? {
-        return groupsStore.value.firstOrNull { it.id == groupId }
+        return state.groupsStore.value.firstOrNull { it.id == groupId }
     }
 
     override suspend fun upsertGroup(group: NodeGroupEntity) {
-        groupsStore.update { current ->
+        state.groupsStore.update { current ->
             val mutable = current.toMutableList()
             val idx = mutable.indexOfFirst { it.id == group.id }
             if (idx >= 0) mutable[idx] = group else mutable.add(group)
@@ -92,19 +109,19 @@ class FakeNodeGroupDao : NodeGroupDao {
     }
 
     override suspend fun updateGroupName(groupId: String, name: String) {
-        groupsStore.update { current ->
+        state.groupsStore.update { current ->
             current.map { if (it.id == groupId) it.copy(name = name) else it }
         }
     }
 
     override suspend fun deleteGroupDirectly(groupId: String) {
-        groupsStore.update { current -> current.filterNot { it.id == groupId } }
-        membersStore.update { current -> current.filterNot { it.groupId == groupId } }
+        state.groupsStore.update { current -> current.filterNot { it.id == groupId } }
+        state.membersStore.update { current -> current.filterNot { it.groupId == groupId } }
     }
 
     override fun observeNodesForGroup(groupId: String): Flow<List<NodeEntity>> {
-        return combine(nodesStore, membersStore) { nodes, members ->
-            val nodesById = nodes.associateBy { it.id }
+        return combine(state.nodesStore, state.membersStore) { nodes, members ->
+            val nodesById = nodes.filterNot { it.isArchived }.associateBy { it.id }
             members
                 .filter { it.groupId == groupId }
                 .sortedWith(
@@ -116,17 +133,17 @@ class FakeNodeGroupDao : NodeGroupDao {
     }
 
     override fun observeUngroupedNodes(): Flow<List<NodeEntity>> {
-        return combine(nodesStore, membersStore) { nodes, members ->
+        return combine(state.nodesStore, state.membersStore) { nodes, members ->
             val groupedNodeIds = members.map { it.nodeId }.toSet()
             nodes
-                .filterNot { it.id in groupedNodeIds }
+                .filter { !it.isArchived && it.id !in groupedNodeIds }
                 .sortedBy { it.createdAtEpoch }
         }
     }
 
     override suspend fun getNodesForGroupDirectly(groupId: String): List<NodeEntity> {
-        val nodesById = nodesStore.value.associateBy { it.id }
-        return membersStore.value
+        val nodesById = state.nodesStore.value.filterNot { it.isArchived }.associateBy { it.id }
+        return state.membersStore.value
             .filter { it.groupId == groupId }
             .sortedWith(
                 compareBy<NodeGroupMemberEntity> { it.addedAtEpoch }
@@ -136,18 +153,18 @@ class FakeNodeGroupDao : NodeGroupDao {
     }
 
     override suspend fun getUngroupedNodesDirectly(): List<NodeEntity> {
-        val groupedNodeIds = membersStore.value.map { it.nodeId }.toSet()
-        return nodesStore.value
-            .filterNot { it.id in groupedNodeIds }
+        val groupedNodeIds = state.membersStore.value.map { it.nodeId }.toSet()
+        return state.nodesStore.value
+            .filter { !it.isArchived && it.id !in groupedNodeIds }
             .sortedBy { it.createdAtEpoch }
     }
 
     override suspend fun getNodeRecordById(nodeId: String): NodeEntity? {
-        return nodesStore.value.firstOrNull { it.id == nodeId }
+        return state.nodesStore.value.firstOrNull { it.id == nodeId }
     }
 
     override suspend fun upsertNodeRecord(node: NodeEntity) {
-        nodesStore.update { current ->
+        state.nodesStore.update { current ->
             val mutable = current.toMutableList()
             val idx = mutable.indexOfFirst { it.id == node.id }
             if (idx >= 0) mutable[idx] = node else mutable.add(node)
@@ -160,17 +177,42 @@ class FakeNodeGroupDao : NodeGroupDao {
     }
 
     override suspend fun deleteNodeRecord(nodeId: String) {
-        nodesStore.update { current -> current.filterNot { it.id == nodeId } }
-        membersStore.update { current -> current.filterNot { it.nodeId == nodeId } }
+        state.nodesStore.update { current -> current.filterNot { it.id == nodeId } }
+        state.membersStore.update { current -> current.filterNot { it.nodeId == nodeId } }
     }
 
-    override suspend fun deleteAllUngroupedNodes() {
-        val groupedNodeIds = membersStore.value.map { it.nodeId }.toSet()
-        nodesStore.update { current -> current.filter { it.id in groupedNodeIds } }
+    override suspend fun archiveNodeRecord(nodeId: String) {
+        state.nodesStore.update { current ->
+            current.map { if (it.id == nodeId) it.copy(isArchived = true) else it }
+        }
+    }
+
+    override suspend fun archiveAllUngroupedReferencedNodes() {
+        val groupedNodeIds = state.membersStore.value.map { it.nodeId }.toSet()
+        val referencedNodeIds = state.savedParticipantsStore.value.map { it.nodeId }.toSet()
+        state.nodesStore.update { current ->
+            current.map { node ->
+                if (!node.isArchived && node.id !in groupedNodeIds && node.id in referencedNodeIds) {
+                    node.copy(isArchived = true)
+                } else {
+                    node
+                }
+            }
+        }
+    }
+
+    override suspend fun deleteAllUnreferencedUngroupedNodes() {
+        val groupedNodeIds = state.membersStore.value.map { it.nodeId }.toSet()
+        val referencedNodeIds = state.savedParticipantsStore.value.map { it.nodeId }.toSet()
+        state.nodesStore.update { current ->
+            current.filter { node ->
+                node.id in groupedNodeIds || node.id in referencedNodeIds
+            }
+        }
     }
 
     override suspend fun insertGroupMember(member: NodeGroupMemberEntity) {
-        membersStore.update { current ->
+        state.membersStore.update { current ->
             if (current.any { it.groupId == member.groupId && it.nodeId == member.nodeId }) {
                 current
             } else {
@@ -184,17 +226,100 @@ class FakeNodeGroupDao : NodeGroupDao {
     }
 
     override suspend fun deleteGroupMember(groupId: String, nodeId: String) {
-        membersStore.update { current ->
+        state.membersStore.update { current ->
             current.filterNot { it.groupId == groupId && it.nodeId == nodeId }
         }
     }
 
     override suspend fun deleteAllMembersForGroup(groupId: String) {
-        membersStore.update { current -> current.filterNot { it.groupId == groupId } }
+        state.membersStore.update { current -> current.filterNot { it.groupId == groupId } }
     }
 
     override suspend fun countGroupsForNode(nodeId: String): Int {
-        return membersStore.value.count { it.nodeId == nodeId }
+        return state.membersStore.value.count { it.nodeId == nodeId }
+    }
+
+    override suspend fun countSavedResultReferences(nodeId: String): Int {
+        return state.savedParticipantsStore.value.count { it.nodeId == nodeId }
+    }
+}
+
+/**
+ * In-memory fake implementation of [SavedResultDao] sharing [FakeDatabaseState].
+ */
+class FakeSavedResultDao(
+    private val state: FakeDatabaseState = FakeDatabaseState(),
+) : SavedResultDao {
+
+    override fun observeAllSavedResults(): Flow<List<SavedResultEntity>> {
+        return state.savedResultsStore.map { list -> list.sortedByDescending { it.createdAtEpoch } }
+    }
+
+    override suspend fun getSavedResultById(resultId: String): SavedResultEntity? {
+        return state.savedResultsStore.value.firstOrNull { it.id == resultId }
+    }
+
+    override suspend fun getParticipantsForResult(resultId: String): List<SavedResultParticipantEntity> {
+        return state.savedParticipantsStore.value
+            .filter { it.resultId == resultId }
+            .sortedWith(compareBy<SavedResultParticipantEntity> { it.assignmentIndex }.thenBy { it.memberOrder })
+    }
+
+    override suspend fun getParticipantNodeIdsForResult(resultId: String): List<String> {
+        return state.savedParticipantsStore.value
+            .filter { it.resultId == resultId }
+            .map { it.nodeId }
+            .distinct()
+    }
+
+    override suspend fun insertMissingNodes(nodes: List<NodeEntity>) {
+        state.nodesStore.update { current ->
+            val existingIds = current.map { it.id }.toSet()
+            current + nodes.filter { it.id !in existingIds }
+        }
+    }
+
+    override suspend fun upsertSavedResult(result: SavedResultEntity) {
+        state.savedResultsStore.update { current ->
+            val mutable = current.toMutableList()
+            val idx = mutable.indexOfFirst { it.id == result.id }
+            if (idx >= 0) mutable[idx] = result else mutable.add(result)
+            mutable
+        }
+    }
+
+    override suspend fun insertParticipants(participants: List<SavedResultParticipantEntity>) {
+        state.savedParticipantsStore.update { current ->
+            val remaining = current.filterNot { existing ->
+                participants.any {
+                    it.resultId == existing.resultId &&
+                        it.assignmentIndex == existing.assignmentIndex &&
+                        it.memberOrder == existing.memberOrder
+                }
+            }
+            remaining + participants
+        }
+    }
+
+    override suspend fun updateSavedResultName(resultId: String, name: String) {
+        state.savedResultsStore.update { current ->
+            current.map { if (it.id == resultId) it.copy(name = name) else it }
+        }
+    }
+
+    override suspend fun deleteSavedResultDirectly(resultId: String) {
+        state.savedResultsStore.update { current -> current.filterNot { it.id == resultId } }
+        state.savedParticipantsStore.update { current -> current.filterNot { it.resultId == resultId } }
+    }
+
+    override suspend fun deleteNodeIfArchivedAndUnreferenced(nodeId: String) {
+        val isGrouped = state.membersStore.value.any { it.nodeId == nodeId }
+        val isInSavedResult = state.savedParticipantsStore.value.any { it.nodeId == nodeId }
+        if (!isGrouped && !isInSavedResult) {
+            state.nodesStore.update { current ->
+                current.filterNot { it.id == nodeId && it.isArchived }
+            }
+        }
     }
 }
 
@@ -421,6 +546,66 @@ class FakeNodeGroupRepository : NodeGroupRepository {
             if (current.any { it.id == group.id }) current else current + group
         }
         pools.update { current -> current + (group.id to initialNodes) }
+    }
+}
+
+/**
+ * In-memory fake [SavedResultRepository] for ViewModel unit tests.
+ */
+class FakeSavedResultRepository : SavedResultRepository {
+    private val summaries = MutableStateFlow<List<SavedResultSummary>>(emptyList())
+    private val resultsById = mutableMapOf<String, PairingResult>()
+
+    override val savedResults: Flow<List<SavedResultSummary>> = summaries.asStateFlow()
+
+    override suspend fun getSavedResultById(resultId: String): PairingResult? {
+        return resultsById[resultId]
+    }
+
+    override suspend fun saveResult(
+        name: String,
+        result: PairingResult,
+        groupSize: Int,
+    ): SavedResultSummary {
+        val trimmedName = name.trim()
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val savedResult = result.copy(
+            id = id,
+            generatedAtEpochMillis = now,
+            label = trimmedName,
+        )
+        val summary = SavedResultSummary(
+            id = id,
+            name = trimmedName,
+            mode = result.mode,
+            groupSize = groupSize,
+            assignmentCount = result.assignments.size,
+            createdAtEpochMillis = now,
+        )
+        resultsById[id] = savedResult
+        summaries.update { current -> listOf(summary) + current }
+        return summary
+    }
+
+    override suspend fun renameSavedResult(resultId: String, newName: String) {
+        val trimmedName = newName.trim()
+        summaries.update { current ->
+            current.map { if (it.id == resultId) it.copy(name = trimmedName) else it }
+        }
+        resultsById[resultId]?.let { existing ->
+            resultsById[resultId] = existing.copy(label = trimmedName)
+        }
+    }
+
+    override suspend fun deleteSavedResult(resultId: String) {
+        summaries.update { current -> current.filterNot { it.id == resultId } }
+        resultsById.remove(resultId)
+    }
+
+    fun seedSavedResult(summary: SavedResultSummary, result: PairingResult) {
+        resultsById[summary.id] = result.copy(id = summary.id, label = summary.name)
+        summaries.update { current -> listOf(summary) + current }
     }
 }
 

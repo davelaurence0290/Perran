@@ -3,6 +3,7 @@ package com.example.perran.ui.mode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.perran.domain.repository.SavedResultRepository
 import com.example.perran.domain.repository.UserSettingsRepository
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,10 +16,11 @@ import kotlinx.coroutines.launch
 /**
  * ViewModel responsible for managing pairing mode selection state,
  * persisting the user's preferred mode via [UserSettingsRepository],
- * and handling user intentions.
+ * observing saved results count, and handling user intentions.
  */
 class ModeSelectionViewModel(
     private val userSettingsRepository: UserSettingsRepository,
+    private val savedResultRepository: SavedResultRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModeSelectionUiState())
@@ -29,6 +31,7 @@ class ModeSelectionViewModel(
 
     init {
         loadSavedMode()
+        observeSavedResultsCount()
     }
 
     private fun loadSavedMode() {
@@ -39,6 +42,17 @@ class ModeSelectionViewModel(
                     selectedMode = savedMode,
                     isContinueEnabled = savedMode.isAvailable,
                 )
+            }
+        }
+    }
+
+    private fun observeSavedResultsCount() {
+        val repository = savedResultRepository ?: return
+        viewModelScope.launch {
+            repository.savedResults.collect { results ->
+                _uiState.update { current ->
+                    current.copy(savedResultsCount = results.size)
+                }
             }
         }
     }
@@ -69,15 +83,27 @@ class ModeSelectionViewModel(
                     _navigationEvents.send(ModeSelectionNavigationEvent.NavigateToSetup(currentMode))
                 }
             }
+
+            is ModeSelectionUserAction.OpenSavedResults -> {
+                viewModelScope.launch {
+                    _navigationEvents.send(ModeSelectionNavigationEvent.NavigateToSavedResults)
+                }
+            }
         }
     }
 
     companion object {
-        fun factory(userSettingsRepository: UserSettingsRepository): ViewModelProvider.Factory {
+        fun factory(
+            userSettingsRepository: UserSettingsRepository,
+            savedResultRepository: SavedResultRepository,
+        ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ModeSelectionViewModel(userSettingsRepository) as T
+                    return ModeSelectionViewModel(
+                        userSettingsRepository = userSettingsRepository,
+                        savedResultRepository = savedResultRepository,
+                    ) as T
                 }
             }
         }

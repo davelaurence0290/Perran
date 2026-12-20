@@ -36,6 +36,7 @@ interface NodeGroupDao {
         SELECT nodes.* FROM nodes
         INNER JOIN node_group_members ON nodes.id = node_group_members.nodeId
         WHERE node_group_members.groupId = :groupId
+          AND nodes.isArchived = 0
         ORDER BY node_group_members.addedAtEpoch ASC, nodes.createdAtEpoch ASC
         """
     )
@@ -44,7 +45,8 @@ interface NodeGroupDao {
     @Query(
         """
         SELECT * FROM nodes
-        WHERE id NOT IN (SELECT nodeId FROM node_group_members)
+        WHERE isArchived = 0
+          AND id NOT IN (SELECT nodeId FROM node_group_members)
         ORDER BY createdAtEpoch ASC
         """
     )
@@ -55,6 +57,7 @@ interface NodeGroupDao {
         SELECT nodes.* FROM nodes
         INNER JOIN node_group_members ON nodes.id = node_group_members.nodeId
         WHERE node_group_members.groupId = :groupId
+          AND nodes.isArchived = 0
         ORDER BY node_group_members.addedAtEpoch ASC, nodes.createdAtEpoch ASC
         """
     )
@@ -63,7 +66,8 @@ interface NodeGroupDao {
     @Query(
         """
         SELECT * FROM nodes
-        WHERE id NOT IN (SELECT nodeId FROM node_group_members)
+        WHERE isArchived = 0
+          AND id NOT IN (SELECT nodeId FROM node_group_members)
         ORDER BY createdAtEpoch ASC
         """
     )
@@ -81,8 +85,27 @@ interface NodeGroupDao {
     @Query("DELETE FROM nodes WHERE id = :nodeId")
     suspend fun deleteNodeRecord(nodeId: String)
 
-    @Query("DELETE FROM nodes WHERE id NOT IN (SELECT nodeId FROM node_group_members)")
-    suspend fun deleteAllUngroupedNodes()
+    @Query("UPDATE nodes SET isArchived = 1 WHERE id = :nodeId")
+    suspend fun archiveNodeRecord(nodeId: String)
+
+    @Query(
+        """
+        UPDATE nodes SET isArchived = 1
+        WHERE isArchived = 0
+          AND id NOT IN (SELECT nodeId FROM node_group_members)
+          AND id IN (SELECT nodeId FROM saved_result_participants)
+        """
+    )
+    suspend fun archiveAllUngroupedReferencedNodes()
+
+    @Query(
+        """
+        DELETE FROM nodes
+        WHERE id NOT IN (SELECT nodeId FROM node_group_members)
+          AND id NOT IN (SELECT nodeId FROM saved_result_participants)
+        """
+    )
+    suspend fun deleteAllUnreferencedUngroupedNodes()
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertGroupMember(member: NodeGroupMemberEntity)
@@ -99,8 +122,11 @@ interface NodeGroupDao {
     @Query("SELECT COUNT(*) FROM node_group_members WHERE nodeId = :nodeId")
     suspend fun countGroupsForNode(nodeId: String): Int
 
+    @Query("SELECT COUNT(*) FROM saved_result_participants WHERE nodeId = :nodeId")
+    suspend fun countSavedResultReferences(nodeId: String): Int
+
     /**
-     * Atomically creates [group] and links all currently ungrouped nodes into it.
+     * Atomically creates [group] and links all currently ungrouped active nodes into it.
      */
     @Transaction
     suspend fun saveUnsavedPoolAsGroup(group: NodeGroupEntity) {
@@ -189,8 +215,9 @@ interface NodeGroupDao {
     }
 
     /**
-     * Unlinks [nodeId] from [groupId] (or deletes it from the unsaved pool), strips [nodeId]
-     * from peer exclusion lists in that pool, and deletes [nodeId] if unreferenced elsewhere.
+     * Unlinks [nodeId] from [groupId] (or removes it from the unsaved pool), strips [nodeId]
+     * from peer exclusion lists in that pool, and deletes [nodeId] only when it is neither
+     * in another group nor referenced by any saved result set. Referenced nodes are archived instead.
      */
     @Transaction
     suspend fun removeNodeFromGroupAndClean(nodeId: String, groupId: String?) {
@@ -204,23 +231,31 @@ interface NodeGroupDao {
                 upsertNodeRecords(updatedPeers)
             }
             if (countGroupsForNode(nodeId) == 0) {
-                deleteNodeRecord(nodeId)
+                if (countSavedResultReferences(nodeId) > 0) {
+                    archiveNodeRecord(nodeId)
+                } else {
+                    deleteNodeRecord(nodeId)
+                }
             }
         } else {
-            deleteNodeRecord(nodeId)
-            val remainingUngrouped = getUngroupedNodesDirectly()
+            val remainingUngrouped = getUngroupedNodesDirectly().filterNot { it.id == nodeId }
             val updatedPeers = remainingUngrouped
                 .filter { it.exclusionIds.contains(nodeId) }
                 .map { it.copy(exclusionIds = it.exclusionIds - nodeId) }
             if (updatedPeers.isNotEmpty()) {
                 upsertNodeRecords(updatedPeers)
             }
+            if (countSavedResultReferences(nodeId) > 0) {
+                archiveNodeRecord(nodeId)
+            } else {
+                deleteNodeRecord(nodeId)
+            }
         }
     }
 
     /**
-     * Clears all members from [groupId] (or deletes ungrouped nodes when [groupId] is null)
-     * and removes any orphaned node records.
+     * Clears all members from [groupId] (or ungrouped pool when [groupId] is null),
+     * preserving any nodes referenced by saved results as archived records.
      */
     @Transaction
     suspend fun clearNodesInGroup(groupId: String?) {
@@ -229,16 +264,22 @@ interface NodeGroupDao {
             deleteAllMembersForGroup(groupId)
             for (member in members) {
                 if (countGroupsForNode(member.id) == 0) {
-                    deleteNodeRecord(member.id)
+                    if (countSavedResultReferences(member.id) > 0) {
+                        archiveNodeRecord(member.id)
+                    } else {
+                        deleteNodeRecord(member.id)
+                    }
                 }
             }
         } else {
-            deleteAllUngroupedNodes()
+            archiveAllUngroupedReferencedNodes()
+            deleteAllUnreferencedUngroupedNodes()
         }
     }
 
     /**
-     * Deletes [groupId] and cleans up any node records that were only members of this group.
+     * Deletes [groupId] and cleans up any unreferenced node records that were only in this group.
+     * Nodes referenced by saved results are archived rather than cascade-deleted.
      */
     @Transaction
     suspend fun deleteGroupAndCleanOrphans(groupId: String) {
@@ -246,7 +287,11 @@ interface NodeGroupDao {
         deleteGroupDirectly(groupId)
         for (member in members) {
             if (countGroupsForNode(member.id) == 0) {
-                deleteNodeRecord(member.id)
+                if (countSavedResultReferences(member.id) > 0) {
+                    archiveNodeRecord(member.id)
+                } else {
+                    deleteNodeRecord(member.id)
+                }
             }
         }
     }
